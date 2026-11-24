@@ -346,8 +346,22 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
   }, 'bridge-browser: approval answerer')
 
+  // dsh 0.2.2 made every WebServer route authenticated by default, and the
+  // connection fence also rejects browser-extension origins on anonymous
+  // routes. The bridge is its own carrier: it authenticates with the bearer
+  // token inside `hello`, so its two paths must bypass the web app's route/auth
+  // fence and stay reachable from a `moz-extension://` origin. The allow is
+  // scoped to exactly these paths; every other route keeps the host policy.
+  ctx.effect(() => ctx.on('webserver/authorize', (request) => {
+    const path = request.url.pathname
+    return path === BRIDGE_PATH || path === BRIDGE_CONFIG_PATH
+      ? { kind: 'allow' as const }
+      : undefined
+  }, { prepend: true, global: true }), 'bridge-browser: authorize bridge routes')
+
   const route: WebUpgradeRoute = {
     path: BRIDGE_PATH,
+    auth: 'anonymous',
     handler: (req, socket, head) => { server.handleUpgrade(req, socket, head) },
   }
   ctx.effect(() => ctx.webServer.registerUpgrade(route), 'bridge-browser: /ext/bridge upgrade route')
@@ -361,6 +375,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const configRoute: WebRoute = {
     kind: 'exact',
     path: BRIDGE_CONFIG_PATH,
+    auth: 'anonymous',
     handler: (req, res) => {
       // CORS: browser extensions fetch this from their own origin during
       // bridge auto-detection. Firefox enforces CORS on extension fetches

@@ -67,6 +67,9 @@ async function loadComposition(): Promise<{ ctx: Context; configPath: string; po
   const host = createFakeAlphaHost()
   context = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
+  // dsh 0.2.3's SystemPrompt injects the projection registry; the test spine
+  // only needs the registration seat, not a live projection driver.
+  context.provide('sessionProjections', { register: () => () => {} })
   await context.plugin(Loader)
   context.loader.builtins.include = Include
   const modules = new Map<string, unknown>([
@@ -129,9 +132,27 @@ function businessValue(frame: BridgeFrame): unknown {
   return frame.value
 }
 
+/** Read the Origin header from either a Headers instance or a plain record. */
+function originOf(request: { headers: Headers | Readonly<Record<string, string | readonly string[] | undefined>> }): string | undefined {
+  if (request.headers instanceof Headers) return request.headers.get('origin') ?? undefined
+  const value = request.headers.origin
+  return typeof value === 'string' ? value : undefined
+}
+
 describe('real Loader composition', () => {
   it('boots the bridge, authenticates over a real socket, and drives native Typert RPCs and streams', { timeout: 60_000 }, async () => {
     const { ctx, port, store } = await loadComposition()
+
+    // Mimic dsh 0.2.3's connection fence: a browser-extension Origin is not
+    // same-authority, so every request carrying one is denied before the route.
+    // The bridge's own paths must still work (its WS authenticates with the
+    // bridge token in `hello`); all other paths keep the host policy.
+    ctx.on('webserver/authorize', (request) => {
+      const origin = originOf(request)
+      return typeof origin === 'string' && !/^https?:\/\//.test(origin)
+        ? { kind: 'deny' as const, status: 403 as const }
+        : undefined
+    }, { global: true })
 
     // The bridge plugin mounted the browser tool set on the real registry.
     const tools = ctx.get('tools') as ToolRegistry
@@ -148,6 +169,14 @@ describe('real Loader composition', () => {
     const preflight = await fetch(`http://127.0.0.1:${port}/ext/bridge-config`, { method: 'OPTIONS' })
     expect(preflight.status).toBe(204)
     expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
+    // Firefox extension discovery sends a moz-extension:// Origin. The host's
+    // connection fence rejects that as cross-authority, so the bridge route
+    // must still answer it via the scoped authorize bypass.
+    const extensionConfig = await fetch(`http://127.0.0.1:${port}/ext/bridge-config`, {
+      headers: { origin: 'moz-extension://smoke' },
+    })
+    expect(extensionConfig.status).toBe(200)
+    expect(extensionConfig.headers.get('access-control-allow-origin')).toBe('*')
     expect(tools.get('browser_click')).toBeDefined()
     expect(tools.get('browser_navigate')).toBeDefined()
 

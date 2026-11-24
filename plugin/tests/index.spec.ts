@@ -112,7 +112,7 @@ describe('apply', () => {
   it('registers both interaction answerers and delegates while no extension is connected', async () => {
     const probe: Probe = { listeners: new Map(), logs: [] }
     await apply(stubContext(probe), { token: 'fixed-token', ...VALID, sessionWorkspacePath: '' })
-    expect([...probe.listeners.keys()].sort()).toEqual(['approval/request', 'user-questions/request'])
+    expect([...probe.listeners.keys()].sort()).toEqual(['approval/request', 'user-questions/request', 'webserver/authorize'])
 
     const next = vi.fn(async () => ({ answers: [] }))
     for (const event of ['user-questions/request', 'approval/request']) {

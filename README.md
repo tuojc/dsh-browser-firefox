@@ -25,7 +25,7 @@ Firefox 版的 DeepSeek Harness 浏览器操作插件，让模型直接读取并
 
 ### 第 1 步：安装 bridge 插件
 
-> **前置要求**：dsh 版本需 **≥ 0.2.1-rc.5**（0.2.1 线的 Typert Remote 网关）。0.2.0 及更早的 `InvokeRemoteRequest.peer` 语义不兼容，会被 dsh 的兼容性检查跳过。插件与 Firefox 扩展必须同为 **0.5.0**，否则侧边栏顶部会出现版本不一致的黄色横幅。
+> **前置要求**：dsh 版本需 **≥ 0.2.3-alpha.2**。0.2.2 及更早的 WebServer 路由认证与网关契约不兼容，会被 dsh 的兼容性检查跳过或导致扩展无法连接。插件与 Firefox 扩展必须同版本，否则侧边栏顶部会出现版本不一致的黄色横幅。
 
 ```sh
 dsh plugin --profile web add dsh-browser-firefox@latest
