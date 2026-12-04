@@ -11,6 +11,7 @@
  */
 
 import { PanelRpcError } from './api.ts'
+import { t } from './i18n.ts'
 import { isRecord } from './json.ts'
 
 export interface ModelReasoningEffortView {
@@ -169,10 +170,10 @@ export function modelSelectErrorMessage(cause: unknown): string {
       const details = cause.details
       const where = typeof details.provider === 'string' && typeof details.model === 'string'
         ? `${details.provider}/${details.model}`
-        : '所选模型'
-      return `模型不可用：${where}（可能未配置密钥或已被移除）。`
+        : t('modelErr.fallbackSelection')
+      return t('modelErr.unavailable', [where])
     }
-    if (cause.code === 'session/not-found') return '会话尚未在宿主创建，发送首条消息后会自动应用该模型。'
+    if (cause.code === 'session/not-found') return t('modelErr.sessionNotFound')
     return cause.message
   }
   return cause instanceof Error ? cause.message : String(cause)
@@ -183,7 +184,7 @@ export function modelDisplayName(
   catalog: ModelCatalogView | null,
   selection: ModelSelectionView | null,
 ): string {
-  if (selection === null) return '默认模型'
+  if (selection === null) return t('model.default')
   const entry = findCatalogModel(catalog, selection.provider, selection.model)
   const base = entry?.name ?? selection.model
   return selection.reasoningEffort === undefined ? base : `${base} · ${selection.reasoningEffort}`

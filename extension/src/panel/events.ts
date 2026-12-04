@@ -8,6 +8,7 @@
  */
 
 import type { QuestionItem, QuestionOption, ServerFrame } from 'dsh-browser-firefox/src/protocol.ts'
+import { t, type MessageKey } from './i18n.ts'
 import { imageRefsFromBlocks, type ImageAttachmentRefView } from './attachments.ts'
 import { isRecord } from './json.ts'
 
@@ -93,23 +94,30 @@ export function rowFromEvent(event: SessionEventView): Row | null {
   }
 }
 
-const TOOL_LABELS: Record<string, string> = {
-  browser_snapshot: '读取页面',
-  browser_click: '点击元素',
-  browser_type: '填写内容',
-  browser_press: '按下按键',
-  browser_scroll: '滚动页面',
-  browser_navigate: '打开页面',
-  browser_back: '返回上一页',
-  browser_forward: '前进下一页',
-  browser_reload: '刷新页面',
-  browser_get_text: '提取文字',
-  browser_wait: '等待页面',
-  browser_screenshot: '页面截图',
-  browser_open_tab: '打开标签页',
-  browser_close_tab: '关闭标签页',
-  browser_follow_tab: '切换标签页',
-  browser_list_tabs: '列出标签页',
+/** 已知浏览器工具的界面标签键（未知工具直接显示原始工具名）。 */
+const TOOL_LABEL_KEYS: Record<string, MessageKey> = {
+  browser_snapshot: 'tool.browser_snapshot',
+  browser_click: 'tool.browser_click',
+  browser_type: 'tool.browser_type',
+  browser_press: 'tool.browser_press',
+  browser_scroll: 'tool.browser_scroll',
+  browser_navigate: 'tool.browser_navigate',
+  browser_back: 'tool.browser_back',
+  browser_forward: 'tool.browser_forward',
+  browser_reload: 'tool.browser_reload',
+  browser_get_text: 'tool.browser_get_text',
+  browser_wait: 'tool.browser_wait',
+  browser_screenshot: 'tool.browser_screenshot',
+  browser_open_tab: 'tool.browser_open_tab',
+  browser_close_tab: 'tool.browser_close_tab',
+  browser_follow_tab: 'tool.browser_follow_tab',
+  browser_list_tabs: 'tool.browser_list_tabs',
+}
+
+/** 工具名的界面标签；未知工具回退原始名（模型给的名字本身就有信息量）。 */
+function toolLabel(name: string): string {
+  const key = TOOL_LABEL_KEYS[name]
+  return key === undefined ? name : t(key)
 }
 
 // ---- ask_user_question 桥帧（question.requested / question.resolved） ----
@@ -219,7 +227,7 @@ function parseQuestionItem(value: unknown): QuestionItem | null {
 
 /** 工具调用的友好展示名：带 index 参数时附上（如「点击元素 #7」）。 */
 export function toolSummary(name: string, argsJson: unknown): string {
-  let summary = TOOL_LABELS[name] ?? name
+  let summary = toolLabel(name)
   try {
     // tool/call 的 arguments 是 JSON 字符串；tool/code-dispatch 的 arguments 是对象。
     const args = typeof argsJson === 'string' ? JSON.parse(argsJson) : argsJson
@@ -265,10 +273,10 @@ export function mergeHistoryRows(events: SessionEventView[], nextSeq: () => numb
   let lastCallRunCode = false
   const flushTool = (): void => {
     if (pendingTool === null) return
-    const items = pendingTool.items.length === 0 ? ['执行代码'] : pendingTool.items
+    const items = pendingTool.items.length === 0 ? [t('tool.runCode')] : pendingTool.items
     const shown = items.slice(0, 3)
     const label = items.length > shown.length
-      ? `${shown.join(' → ')} 等${items.length}个操作`
+      ? t('tool.andMore', [shown.join(' → '), String(items.length)])
       : shown.join(' → ')
     rows.push({ seq: nextSeq(), kind: 'tool', text: label, status: 'complete' })
     pendingTool = null
@@ -297,7 +305,7 @@ export function mergeHistoryRows(events: SessionEventView[], nextSeq: () => numb
       if (lastCallRunCode) {
         // 纯代码 run_code（无内层页面操作）：补一行「执行代码」（连续纯代码去重）。
         if (pendingTool === null) pendingTool = { items: [] }
-        if (pendingTool.items[pendingTool.items.length - 1] !== '执行代码') pendingTool.items.push('执行代码')
+        if (pendingTool.items[pendingTool.items.length - 1] !== t('tool.runCode')) pendingTool.items.push(t('tool.runCode'))
         lastCallRunCode = false
       }
       continue

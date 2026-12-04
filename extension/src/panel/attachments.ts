@@ -9,6 +9,7 @@
  */
 
 import { isRecord } from './json.ts'
+import { t } from './i18n.ts'
 
 export const IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
 export type ImageMediaType = typeof IMAGE_MEDIA_TYPES[number]
@@ -92,20 +93,20 @@ export class ImageInputError extends Error {
 /** 校验媒体类型与字节数（尺寸在 decode 后校验）。limits 缺省用本地默认。 */
 export function validateImageBasics(mediaType: string, bytes: number, limits: ImageAttachmentLimits = DEFAULT_IMAGE_LIMITS): asserts mediaType is ImageMediaType {
   if (!limits.mediaTypes.includes(mediaType as ImageMediaType)) {
-    throw new ImageInputError(`不支持的图片类型 ${mediaType}（支持 PNG/JPEG/WebP/GIF）`)
+    throw new ImageInputError(t('att.unsupportedImage', [mediaType]))
   }
   if (bytes > limits.maxImageBytes) {
-    throw new ImageInputError(`图片超过 ${formatBytes(limits.maxImageBytes)} 上限`)
+    throw new ImageInputError(t('att.imageTooLarge', [formatBytes(limits.maxImageBytes)]))
   }
 }
 
 /** decode 后的尺寸与像素校验。 */
 export function validateImageDimensions(width: number, height: number, limits: ImageAttachmentLimits = DEFAULT_IMAGE_LIMITS): void {
   if (width > limits.maxImageDimension || height > limits.maxImageDimension) {
-    throw new ImageInputError(`图片尺寸 ${width}×${height} 超过 ${limits.maxImageDimension}px 上限`)
+    throw new ImageInputError(t('att.imageDimension', [String(width), String(height), String(limits.maxImageDimension)]))
   }
   if (width * height > limits.maxImagePixels) {
-    throw new ImageInputError(`图片像素 ${width}×${height} 超出上限`)
+    throw new ImageInputError(t('att.imagePixels', [String(width), String(height)]))
   }
 }
 
@@ -116,11 +117,11 @@ export function assertImageBudget(
   limits: ImageAttachmentLimits = DEFAULT_IMAGE_LIMITS,
 ): void {
   if (current.length + adding.length > limits.maxImagesPerMessage) {
-    throw new ImageInputError(`每条消息最多 ${limits.maxImagesPerMessage} 张图片`)
+    throw new ImageInputError(t('att.tooManyImages', [String(limits.maxImagesPerMessage)]))
   }
   const total = [...current, ...adding].reduce((sum, image) => sum + image.bytes, 0)
   if (total > limits.maxMessageImageBytes) {
-    throw new ImageInputError(`一条消息的图片总量超过 ${formatBytes(limits.maxMessageImageBytes)} 上限`)
+    throw new ImageInputError(t('att.imagesTotalTooLarge', [formatBytes(limits.maxMessageImageBytes)]))
   }
 }
 
@@ -135,15 +136,15 @@ export async function readDraftImage(file: File, limits: ImageAttachmentLimits =
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => { reject(new ImageInputError('图片读取失败')) }
+    reader.onerror = () => { reject(new ImageInputError(t('att.imageReadFailed'))) }
     reader.readAsDataURL(file)
   })
   const comma = dataUrl.indexOf(',')
-  if (comma === -1) throw new ImageInputError('图片编码失败')
+  if (comma === -1) throw new ImageInputError(t('att.imageEncodeFailed'))
   const { width, height } = await new Promise<{ width: number; height: number }>((resolve, reject) => {
     const img = new Image()
     img.onload = () => resolve({ width: img.naturalWidth, height: img.naturalHeight })
-    img.onerror = () => { reject(new ImageInputError('图片解码失败')) }
+    img.onerror = () => { reject(new ImageInputError(t('att.imageDecodeFailed'))) }
     img.src = dataUrl
   })
   validateImageDimensions(width, height, limits)
@@ -170,19 +171,19 @@ export function isTextAttachable(name: string, mediaType: string): boolean {
 /** 从 File 读取文本草稿（超长截断并记录截断量）。 */
 export async function readDraftText(file: File): Promise<DraftText> {
   if (!isTextAttachable(file.name, file.type)) {
-    throw new ImageInputError(`不支持的文件类型 ${file.type || file.name}（文本附件支持 txt/md/json/log/csv/代码文件等）`)
+    throw new ImageInputError(t('att.unsupportedFile', [file.type || file.name]))
   }
   const text = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => { reject(new ImageInputError('文件读取失败')) }
+    reader.onerror = () => { reject(new ImageInputError(t('att.fileReadFailed'))) }
     reader.readAsText(file)
   })
   const truncated = Math.max(0, text.length - MAX_TEXT_ATTACHMENT_CHARS)
   return {
     kind: 'text',
     id: crypto.randomUUID(),
-    name: file.name === '' ? '未命名.txt' : file.name,
+    name: file.name === '' ? t('att.unnamedFile') : file.name,
     text: truncated > 0 ? text.slice(0, MAX_TEXT_ATTACHMENT_CHARS) : text,
     truncated,
   }
@@ -200,8 +201,8 @@ export function toImageContent(draft: DraftImage): { type: 'image'; mediaType: I
 
 /** 文本附件渲染为 fenced block（拼入消息文本；标注文件名与截断）。 */
 export function renderTextAttachment(draft: DraftText): string {
-  const note = draft.truncated > 0 ? `（已截断 ${draft.truncated} 字符）` : ''
-  return `\n\n附件 ${draft.name}${note}：\n\`\`\`\n${draft.text}\n\`\`\``
+  const note = draft.truncated > 0 ? t('att.truncatedNote', [String(draft.truncated)]) : ''
+  return t('att.fenced', [draft.name, note, draft.text])
 }
 
 /** 把一个 File 读成草稿（图片或文本，按类型分流）。 */

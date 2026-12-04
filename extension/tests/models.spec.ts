@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PanelRpcError } from '../src/panel/api.ts'
 import {
   currentSelection,
@@ -12,6 +12,7 @@ import {
   sameSelection,
   type ModelCatalogView,
 } from '../src/panel/models.ts'
+import { clearMessages, useChineseMessages } from './helpers/zh-messages.ts'
 
 const CATALOG_JSON = {
   default: { provider: 'deepseek', model: 'deepseek-chat' },
@@ -32,6 +33,9 @@ const CATALOG_JSON = {
   ],
   failures: [{ id: 'anthropic', name: 'Anthropic', message: '未配置密钥' }],
 }
+
+beforeEach(useChineseMessages)
+afterEach(() => { clearMessages() })
 
 describe('parseModelCatalog', () => {
   it('parses the host catalog shape', () => {

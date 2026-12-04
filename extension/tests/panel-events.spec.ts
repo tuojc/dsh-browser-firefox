@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   appendLiveRow,
   completeLastTool,
@@ -9,11 +9,15 @@ import {
   toolSummary,
   type SessionEventView,
 } from '../src/panel/events.ts'
+import { clearMessages, useChineseMessages } from './helpers/zh-messages.ts'
 
 /** 构造符合真实 SessionEvent 形状（{ type, seq, time, data }）的事件。 */
 function ev(type: string, data: Record<string, unknown>): SessionEventView {
   return { type, data }
 }
+
+beforeEach(useChineseMessages)
+afterEach(() => { clearMessages() })
 
 describe('textFromBlocks', () => {
   it('extracts text blocks and ignores non-text', () => {

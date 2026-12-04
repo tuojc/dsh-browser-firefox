@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { clearMessages, useChineseMessages } from './helpers/zh-messages.ts'
 import { applyWorkspaceFrame, pickCurrentSession, rememberSessionContext, resolveBrowserSessions, sessionContextKey, type SessionView, type WorkspaceView } from '../src/panel/sessions.ts'
+
+beforeEach(useChineseMessages)
+afterEach(() => { clearMessages() })
 
 describe('resolveBrowserSessions', () => {
   const workspaces: WorkspaceView[] = [

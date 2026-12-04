@@ -7,6 +7,7 @@
  */
 
 import { PanelRpcError } from './api.ts'
+import { t } from './i18n.ts'
 import { ImageInputError, type ImageAttachmentLimits } from './attachments.ts'
 import { isRecord } from './json.ts'
 
@@ -31,23 +32,23 @@ export function imageErrorMessage(cause: unknown, limits?: ImageAttachmentLimits
 
   switch (reason) {
     case 'MODEL_DOES_NOT_SUPPORT_IMAGES':
-      return '当前模型不支持图片输入，请切换到支持视觉的模型后再发图片。'
+      return t('imgErr.model')
     case 'SUBAGENT_IMAGE_UNSUPPORTED':
-      return '子代理的模型不支持图片输入，图片未能发送。'
+      return t('imgErr.subagent')
     case 'INVALID_IMAGE':
     case 'IMAGE_TYPE_MISMATCH':
     case 'UNSUPPORTED_IMAGE_TYPE':
-      return '图片无法识别（文件可能损坏或类型不受支持）。'
+      return t('imgErr.invalid')
     case 'TOO_MANY_IMAGES':
-      return limits !== undefined ? `每条消息最多 ${limits.maxImagesPerMessage} 张图片。` : '图片数量超出上限。'
+      return limits !== undefined ? t('imgErr.tooMany', [String(limits.maxImagesPerMessage)]) : t('imgErr.tooManyGeneric')
     case 'IMAGE_TOO_LARGE':
-      return limits !== undefined ? `图片超过 ${formatBytes(limits.maxImageBytes)} 上限。` : '图片体积超出上限。'
+      return limits !== undefined ? t('imgErr.tooLarge', [formatBytes(limits.maxImageBytes)]) : t('imgErr.tooLargeGeneric')
     case 'IMAGES_TOO_LARGE':
-      return limits !== undefined ? `一条消息的图片总量超过 ${formatBytes(limits.maxMessageImageBytes)} 上限。` : '图片总量超出上限。'
+      return limits !== undefined ? t('imgErr.totalTooLarge', [formatBytes(limits.maxMessageImageBytes)]) : t('imgErr.totalTooLargeGeneric')
     case 'IMAGE_DIMENSION_TOO_LARGE':
-      return limits !== undefined ? `图片边长超过 ${limits.maxImageDimension}px 上限。` : '图片尺寸超出上限。'
+      return limits !== undefined ? t('imgErr.dimension', [String(limits.maxImageDimension)]) : t('imgErr.dimensionGeneric')
     case 'IMAGE_TOO_MANY_PIXELS':
-      return limits !== undefined ? `图片像素超过上限（${limits.maxImagePixels}）。` : '图片像素超出上限。'
+      return limits !== undefined ? t('imgErr.pixels', [String(limits.maxImagePixels)]) : t('imgErr.pixelsGeneric')
   }
-  return `图片发送失败（${reason}）。`
+  return t('imgErr.failed', [String(reason)])
 }

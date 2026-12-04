@@ -194,5 +194,209 @@
   "images.closeAria": {
     "message": "关闭预览",
     "description": "关闭大图预览"
+  },
+  "imgErr.model": {
+    "message": "当前模型不支持图片输入，请切换到支持视觉的模型后再发图片。",
+    "description": "模型不支持图片输入"
+  },
+  "imgErr.subagent": {
+    "message": "子代理的模型不支持图片输入，图片未能发送。",
+    "description": "子代理模型不支持图片"
+  },
+  "imgErr.invalid": {
+    "message": "图片无法识别（文件可能损坏或类型不受支持）。",
+    "description": "图片无法解码"
+  },
+  "imgErr.tooMany": {
+    "message": "每条消息最多 $1 张图片。",
+    "description": "超出单条消息图片张数"
+  },
+  "imgErr.tooManyGeneric": {
+    "message": "图片数量超出上限。",
+    "description": "张数超限但宿主未给上限"
+  },
+  "imgErr.tooLarge": {
+    "message": "图片超过 $1 上限。",
+    "description": "单张图片体积超限"
+  },
+  "imgErr.tooLargeGeneric": {
+    "message": "图片体积超出上限。",
+    "description": "体积超限但宿主未给上限"
+  },
+  "imgErr.totalTooLarge": {
+    "message": "一条消息的图片总量超过 $1 上限。",
+    "description": "单条消息图片总量超限"
+  },
+  "imgErr.totalTooLargeGeneric": {
+    "message": "图片总量超出上限。",
+    "description": "总量超限但宿主未给上限"
+  },
+  "imgErr.dimension": {
+    "message": "图片边长超过 $1px 上限。",
+    "description": "图片边长超限"
+  },
+  "imgErr.dimensionGeneric": {
+    "message": "图片尺寸超出上限。",
+    "description": "尺寸超限但宿主未给上限"
+  },
+  "imgErr.pixels": {
+    "message": "图片像素超过上限（$1）。",
+    "description": "图片像素总数超限"
+  },
+  "imgErr.pixelsGeneric": {
+    "message": "图片像素超出上限。",
+    "description": "像素超限但宿主未给上限"
+  },
+  "imgErr.failed": {
+    "message": "图片发送失败（$1）。",
+    "description": "未知原因的图片发送失败"
+  },
+  "session.newTitle": {
+    "message": "新会话",
+    "description": "尚无标题的会话的显示名"
+  },
+  "att.unsupportedImage": {
+    "message": "不支持的图片类型 $1（支持 PNG/JPEG/WebP/GIF）",
+    "description": "图片 MIME 不受支持"
+  },
+  "att.imageTooLarge": {
+    "message": "图片超过 $1 上限",
+    "description": "单张图片体积超限"
+  },
+  "att.imageDimension": {
+    "message": "图片尺寸 $1×$2 超过 $3px 上限",
+    "description": "图片边长超限"
+  },
+  "att.imagePixels": {
+    "message": "图片像素 $1×$2 超出上限",
+    "description": "图片像素总数超限"
+  },
+  "att.tooManyImages": {
+    "message": "每条消息最多 $1 张图片",
+    "description": "单条消息图片张数超限"
+  },
+  "att.imagesTotalTooLarge": {
+    "message": "一条消息的图片总量超过 $1 上限",
+    "description": "单条消息图片总量超限"
+  },
+  "att.imageReadFailed": {
+    "message": "图片读取失败",
+    "description": "FileReader 读取图片失败"
+  },
+  "att.imageEncodeFailed": {
+    "message": "图片编码失败",
+    "description": "canvas 导出 data URL 失败"
+  },
+  "att.imageDecodeFailed": {
+    "message": "图片解码失败",
+    "description": "图片无法解码为位图"
+  },
+  "att.unsupportedFile": {
+    "message": "不支持的文件类型 $1（文本附件支持 txt/md/json/log/csv/代码文件等）",
+    "description": "文本附件类型不支持"
+  },
+  "att.fileReadFailed": {
+    "message": "文件读取失败",
+    "description": "FileReader 读取文本失败"
+  },
+  "att.unnamedFile": {
+    "message": "未命名.txt",
+    "description": "没有文件名的文本附件"
+  },
+  "att.truncatedNote": {
+    "message": "（已截断 $1 字符）",
+    "description": "文本附件被截断的说明"
+  },
+  "att.fenced": {
+    "message": "\n\n附件 $1$2：\n```\n$3\n```",
+    "description": "文本附件拼入消息的围栏格式（$1 名称，$2 截断说明，$3 内容）"
+  },
+  "tool.browser_snapshot": {
+    "message": "读取页面",
+    "description": "browser_snapshot 的界面标签"
+  },
+  "tool.browser_click": {
+    "message": "点击元素",
+    "description": "browser_click 的界面标签"
+  },
+  "tool.browser_type": {
+    "message": "填写内容",
+    "description": "browser_type 的界面标签"
+  },
+  "tool.browser_press": {
+    "message": "按下按键",
+    "description": "browser_press 的界面标签"
+  },
+  "tool.browser_scroll": {
+    "message": "滚动页面",
+    "description": "browser_scroll 的界面标签"
+  },
+  "tool.browser_navigate": {
+    "message": "打开页面",
+    "description": "browser_navigate 的界面标签"
+  },
+  "tool.browser_back": {
+    "message": "返回上一页",
+    "description": "browser_back 的界面标签"
+  },
+  "tool.browser_forward": {
+    "message": "前进下一页",
+    "description": "browser_forward 的界面标签"
+  },
+  "tool.browser_reload": {
+    "message": "刷新页面",
+    "description": "browser_reload 的界面标签"
+  },
+  "tool.browser_get_text": {
+    "message": "提取文字",
+    "description": "browser_get_text 的界面标签"
+  },
+  "tool.browser_wait": {
+    "message": "等待页面",
+    "description": "browser_wait 的界面标签"
+  },
+  "tool.browser_screenshot": {
+    "message": "页面截图",
+    "description": "browser_screenshot 的界面标签"
+  },
+  "tool.browser_open_tab": {
+    "message": "打开标签页",
+    "description": "browser_open_tab 的界面标签"
+  },
+  "tool.browser_close_tab": {
+    "message": "关闭标签页",
+    "description": "browser_close_tab 的界面标签"
+  },
+  "tool.browser_follow_tab": {
+    "message": "切换标签页",
+    "description": "browser_follow_tab 的界面标签"
+  },
+  "tool.browser_list_tabs": {
+    "message": "列出标签页",
+    "description": "browser_list_tabs 的界面标签"
+  },
+  "tool.runCode": {
+    "message": "执行代码",
+    "description": "shell/代码类工具调用的统一标签"
+  },
+  "tool.andMore": {
+    "message": "$1 等$2个操作",
+    "description": "折叠显示的工具调用摘要（$1 示例，$2 总数）"
+  },
+  "modelErr.fallbackSelection": {
+    "message": "所选模型",
+    "description": "错误信息里指代当前模型"
+  },
+  "modelErr.unavailable": {
+    "message": "模型不可用：$1（可能未配置密钥或已被移除）。",
+    "description": "selectModel 报 model-unavailable"
+  },
+  "modelErr.sessionNotFound": {
+    "message": "会话尚未在宿主创建，发送首条消息后会自动应用该模型。",
+    "description": "deferred 会话的 selectModel 失败"
+  },
+  "model.default": {
+    "message": "默认模型",
+    "description": "未选择模型时的显示名"
   }
 }

@@ -6,6 +6,8 @@
  * @module
  */
 
+import { t } from './i18n.ts'
+
 /** One browser-sessions conversation entry. */
 export interface SessionListItem {
   sessionId: string
@@ -50,7 +52,7 @@ export function resolveBrowserSessions(
   const ids = new Set(browser?.sessionIds ?? [])
   return sessions
     .filter((s) => ids.has(s.sessionId))
-    .map((s) => ({ sessionId: s.sessionId, title: s.projections?.values?.title ?? '新会话', updatedAt: s.updatedAt }))
+    .map((s) => ({ sessionId: s.sessionId, title: s.projections?.values?.title ?? t('session.newTitle'), updatedAt: s.updatedAt }))
     .sort((a, b) => b.updatedAt - a.updatedAt)
 }
 

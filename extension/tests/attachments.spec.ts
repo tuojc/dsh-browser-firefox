@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   DEFAULT_IMAGE_LIMITS,
   MAX_TEXT_ATTACHMENT_CHARS,
@@ -12,8 +12,12 @@ import {
   type DraftImage,
   type DraftText,
 } from '../src/panel/attachments.ts'
+import { clearMessages, useChineseMessages } from './helpers/zh-messages.ts'
 
 const { maxImageBytes, maxImageDimension } = DEFAULT_IMAGE_LIMITS
+
+beforeEach(useChineseMessages)
+afterEach(() => { clearMessages() })
 
 describe('validateImageBasics', () => {
   it('accepts the four supported media types under the byte cap', () => {

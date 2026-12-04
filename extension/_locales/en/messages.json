@@ -194,5 +194,209 @@
   "images.closeAria": {
     "message": "Close preview",
     "description": "关闭大图预览"
+  },
+  "imgErr.model": {
+    "message": "This model cannot accept images; switch to a vision-capable model and send it again.",
+    "description": "模型不支持图片输入"
+  },
+  "imgErr.subagent": {
+    "message": "The subagent's model cannot accept images, so the image was not sent.",
+    "description": "子代理模型不支持图片"
+  },
+  "imgErr.invalid": {
+    "message": "The image could not be read (it may be damaged or of an unsupported type).",
+    "description": "图片无法解码"
+  },
+  "imgErr.tooMany": {
+    "message": "At most $1 images per message.",
+    "description": "超出单条消息图片张数"
+  },
+  "imgErr.tooManyGeneric": {
+    "message": "Too many images.",
+    "description": "张数超限但宿主未给上限"
+  },
+  "imgErr.tooLarge": {
+    "message": "The image exceeds the $1 limit.",
+    "description": "单张图片体积超限"
+  },
+  "imgErr.tooLargeGeneric": {
+    "message": "The image is too large.",
+    "description": "体积超限但宿主未给上限"
+  },
+  "imgErr.totalTooLarge": {
+    "message": "The images in one message exceed the $1 limit.",
+    "description": "单条消息图片总量超限"
+  },
+  "imgErr.totalTooLargeGeneric": {
+    "message": "The images in one message are too large in total.",
+    "description": "总量超限但宿主未给上限"
+  },
+  "imgErr.dimension": {
+    "message": "The image side exceeds the $1 px limit.",
+    "description": "图片边长超限"
+  },
+  "imgErr.dimensionGeneric": {
+    "message": "The image dimensions are too large.",
+    "description": "尺寸超限但宿主未给上限"
+  },
+  "imgErr.pixels": {
+    "message": "The image exceeds the $1 pixel limit.",
+    "description": "图片像素总数超限"
+  },
+  "imgErr.pixelsGeneric": {
+    "message": "The image has too many pixels.",
+    "description": "像素超限但宿主未给上限"
+  },
+  "imgErr.failed": {
+    "message": "Sending the image failed ($1).",
+    "description": "未知原因的图片发送失败"
+  },
+  "session.newTitle": {
+    "message": "New conversation",
+    "description": "尚无标题的会话的显示名"
+  },
+  "att.unsupportedImage": {
+    "message": "Unsupported image type $1 (PNG/JPEG/WebP/GIF are supported)",
+    "description": "图片 MIME 不受支持"
+  },
+  "att.imageTooLarge": {
+    "message": "The image exceeds the $1 limit",
+    "description": "单张图片体积超限"
+  },
+  "att.imageDimension": {
+    "message": "The image size $1×$2 exceeds the $3 px limit",
+    "description": "图片边长超限"
+  },
+  "att.imagePixels": {
+    "message": "The image $1×$2 exceeds the pixel limit",
+    "description": "图片像素总数超限"
+  },
+  "att.tooManyImages": {
+    "message": "At most $1 images per message",
+    "description": "单条消息图片张数超限"
+  },
+  "att.imagesTotalTooLarge": {
+    "message": "The images in one message exceed the $1 limit",
+    "description": "单条消息图片总量超限"
+  },
+  "att.imageReadFailed": {
+    "message": "Could not read the image",
+    "description": "FileReader 读取图片失败"
+  },
+  "att.imageEncodeFailed": {
+    "message": "Could not encode the image",
+    "description": "canvas 导出 data URL 失败"
+  },
+  "att.imageDecodeFailed": {
+    "message": "Could not decode the image",
+    "description": "图片无法解码为位图"
+  },
+  "att.unsupportedFile": {
+    "message": "Unsupported file type $1 (text attachments accept txt/md/json/log/csv and source files)",
+    "description": "文本附件类型不支持"
+  },
+  "att.fileReadFailed": {
+    "message": "Could not read the file",
+    "description": "FileReader 读取文本失败"
+  },
+  "att.unnamedFile": {
+    "message": "untitled.txt",
+    "description": "没有文件名的文本附件"
+  },
+  "att.truncatedNote": {
+    "message": " (truncated by $1 characters)",
+    "description": "文本附件被截断的说明"
+  },
+  "att.fenced": {
+    "message": "\n\nAttachment $1$2:\n```\n$3\n```",
+    "description": "文本附件拼入消息的围栏格式（$1 名称，$2 截断说明，$3 内容）"
+  },
+  "tool.browser_snapshot": {
+    "message": "Read the page",
+    "description": "browser_snapshot 的界面标签"
+  },
+  "tool.browser_click": {
+    "message": "Click an element",
+    "description": "browser_click 的界面标签"
+  },
+  "tool.browser_type": {
+    "message": "Fill a field",
+    "description": "browser_type 的界面标签"
+  },
+  "tool.browser_press": {
+    "message": "Press a key",
+    "description": "browser_press 的界面标签"
+  },
+  "tool.browser_scroll": {
+    "message": "Scroll the page",
+    "description": "browser_scroll 的界面标签"
+  },
+  "tool.browser_navigate": {
+    "message": "Open a page",
+    "description": "browser_navigate 的界面标签"
+  },
+  "tool.browser_back": {
+    "message": "Go back",
+    "description": "browser_back 的界面标签"
+  },
+  "tool.browser_forward": {
+    "message": "Go forward",
+    "description": "browser_forward 的界面标签"
+  },
+  "tool.browser_reload": {
+    "message": "Reload the page",
+    "description": "browser_reload 的界面标签"
+  },
+  "tool.browser_get_text": {
+    "message": "Extract text",
+    "description": "browser_get_text 的界面标签"
+  },
+  "tool.browser_wait": {
+    "message": "Wait for the page",
+    "description": "browser_wait 的界面标签"
+  },
+  "tool.browser_screenshot": {
+    "message": "Screenshot the page",
+    "description": "browser_screenshot 的界面标签"
+  },
+  "tool.browser_open_tab": {
+    "message": "Open a tab",
+    "description": "browser_open_tab 的界面标签"
+  },
+  "tool.browser_close_tab": {
+    "message": "Close a tab",
+    "description": "browser_close_tab 的界面标签"
+  },
+  "tool.browser_follow_tab": {
+    "message": "Switch tab",
+    "description": "browser_follow_tab 的界面标签"
+  },
+  "tool.browser_list_tabs": {
+    "message": "List tabs",
+    "description": "browser_list_tabs 的界面标签"
+  },
+  "tool.runCode": {
+    "message": "Run code",
+    "description": "shell/代码类工具调用的统一标签"
+  },
+  "tool.andMore": {
+    "message": "$1 and $2 more actions",
+    "description": "折叠显示的工具调用摘要（$1 示例，$2 总数）"
+  },
+  "modelErr.fallbackSelection": {
+    "message": "the selected model",
+    "description": "错误信息里指代当前模型"
+  },
+  "modelErr.unavailable": {
+    "message": "Model unavailable: $1 (its key may be missing or it was removed).",
+    "description": "selectModel 报 model-unavailable"
+  },
+  "modelErr.sessionNotFound": {
+    "message": "The conversation has not been created on the host yet; the model applies automatically after the first message.",
+    "description": "deferred 会话的 selectModel 失败"
+  },
+  "model.default": {
+    "message": "Default model",
+    "description": "未选择模型时的显示名"
   }
 }
