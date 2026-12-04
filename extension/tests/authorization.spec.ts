@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { authorizeByLevel, classifyTool } from '../src/background/authorization.ts'
+import { clearMessages, useChineseMessages } from './helpers/zh-messages.ts'
+
+beforeEach(useChineseMessages)
+afterEach(() => { clearMessages() })
 
 describe('classifyTool', () => {
   it('classifies snapshot/get_text/list_tabs/screenshot as reads', () => {

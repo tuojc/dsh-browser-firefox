@@ -10,7 +10,7 @@
  * @module
  */
 
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MESSAGE_KEYS, setMessageSource, t } from '../src/panel/i18n.ts'
@@ -94,5 +94,38 @@ describe('t()', () => {
     })
     t('progress.thinking', ['a'])
     expect(seen).toEqual([['a']])
+  })
+})
+
+describe('panel sources', () => {
+  /** Files allowed to contain Chinese literals: none should, once localized. */
+  const SCANNED_DIRS = ['src/panel'] as const
+
+  /**
+   * Strip block and line comments so only code is inspected.
+   * A comment keeps Chinese by design (the team reads Chinese), while a string
+   * literal in code means the interface is still hardcoded.
+   */
+  function stripComments(source: string): string {
+    return source
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/(^|[^:])\/\/.*$/gm, '$1')
+  }
+
+  it('carries no hardcoded Chinese interface copy', () => {
+    const offenders: string[] = []
+    for (const dir of SCANNED_DIRS) {
+      const root = join(process.cwd(), dir)
+      for (const name of readdirSync(root)) {
+        if (!name.endsWith('.ts') && !name.endsWith('.tsx')) continue
+        // The locale layer itself and its key list legitimately mention nothing Chinese.
+        const code = stripComments(readFileSync(join(root, name), 'utf8'))
+        const lines = code.split('\n')
+        lines.forEach((line, index) => {
+          if (/[\u4e00-\u9fff]/.test(line)) offenders.push(`${dir}/${name}:${index + 1}: ${line.trim().slice(0, 80)}`)
+        })
+      }
+    }
+    expect(offenders, `面板仍有硬编码中文:\n${offenders.slice(0, 10).join('\n')}`).toHaveLength(0)
   })
 })

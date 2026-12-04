@@ -398,5 +398,349 @@
   "model.default": {
     "message": "默认模型",
     "description": "未选择模型时的显示名"
+  },
+  "state.connected": {
+    "message": "已连接",
+    "description": "桥连接状态"
+  },
+  "state.connecting": {
+    "message": "连接中…",
+    "description": "桥连接状态"
+  },
+  "state.reconnecting": {
+    "message": "重连中…",
+    "description": "桥连接状态"
+  },
+  "state.stopped": {
+    "message": "未连接",
+    "description": "桥连接状态"
+  },
+  "state.unauthorized": {
+    "message": "需要 Token",
+    "description": "桥认证失败"
+  },
+  "msg.copy": {
+    "message": "复制消息",
+    "description": "消息复制按钮的无障碍标签"
+  },
+  "msg.copied": {
+    "message": "已复制",
+    "description": "复制成功"
+  },
+  "msg.copyShort": {
+    "message": "复制",
+    "description": "复制按钮标题"
+  },
+  "tool.sectionLabel": {
+    "message": "页面操作",
+    "description": "工具行的分组标签"
+  },
+  "tool.runningAria": {
+    "message": "进行中",
+    "description": "工具行状态的无障碍标签"
+  },
+  "tool.doneAria": {
+    "message": "已完成",
+    "description": "工具行状态的无障碍标签"
+  },
+  "tool.running": {
+    "message": "进行中",
+    "description": "工具行状态文字"
+  },
+  "tool.done": {
+    "message": "完成",
+    "description": "工具行状态文字"
+  },
+  "err.tooManyAttachments": {
+    "message": "每条消息最多 $1 个附件",
+    "description": "超出附件数量"
+  },
+  "err.attachmentLimit": {
+    "message": "附件超出限制",
+    "description": "附件超限兜底"
+  },
+  "err.attachmentRead": {
+    "message": "附件读取失败",
+    "description": "附件读取失败兜底"
+  },
+  "err.approvalStale": {
+    "message": "这条审批已在其他窗口处理或已失效。",
+    "description": "审批已失效"
+  },
+  "err.approvalRejected": {
+    "message": "审批未被接受，请重试。",
+    "description": "审批未被受理"
+  },
+  "err.approvalFailed": {
+    "message": "审批提交失败",
+    "description": "审批提交异常兜底"
+  },
+  "err.catalogUnparsable": {
+    "message": "目录响应无法解析",
+    "description": "模型目录响应异常"
+  },
+  "err.catalogFailed": {
+    "message": "模型目录加载失败",
+    "description": "模型目录加载失败兜底"
+  },
+  "err.questionStale": {
+    "message": "这个问题已在其他窗口处理或已失效。",
+    "description": "问答已失效"
+  },
+  "err.questionRejected": {
+    "message": "回答未被接受，请检查后重试。",
+    "description": "回答未受理"
+  },
+  "err.answerFailed": {
+    "message": "回答提交失败",
+    "description": "回答提交异常兜底"
+  },
+  "settings.back": {
+    "message": "返回对话",
+    "description": "设置页返回按钮"
+  },
+  "settings.eyebrow": {
+    "message": "偏好设置",
+    "description": "设置页顶部小标题"
+  },
+  "settings.title": {
+    "message": "连接与隐私",
+    "description": "设置页标题"
+  },
+  "settings.bridgeLabel": {
+    "message": "桥地址",
+    "description": "设置项标签"
+  },
+  "settings.bridgeHint": {
+    "message": "留空时自动检测本机服务",
+    "description": "桥地址说明"
+  },
+  "settings.bridgePlaceholder": {
+    "message": "自动检测 3080 / 3081 / 3090 / 14389 / 43189",
+    "description": "桥地址占位符"
+  },
+  "settings.tokenLabel": {
+    "message": "Token",
+    "description": "设置项标签"
+  },
+  "settings.tokenHint": {
+    "message": "Firefox 必填：复制 ~/.dsh/ext-bridge-token 文件内容",
+    "description": "Token 说明"
+  },
+  "settings.tokenPlaceholder": {
+    "message": "~/.dsh/ext-bridge-token 的内容",
+    "description": "Token 占位符"
+  },
+  "settings.versionEyebrow": {
+    "message": "版本",
+    "description": "版本区块小标题"
+  },
+  "settings.extensionVersion": {
+    "message": "扩展",
+    "description": "版本行标签"
+  },
+  "settings.pluginVersion": {
+    "message": "dsh 插件",
+    "description": "版本行标签"
+  },
+  "settings.versionMismatch": {
+    "message": "两端版本不一致，请同时更新：插件经 npm / dsh plugin 更新，扩展在附加组件站更新或重新载入。",
+    "description": "版本不一致说明"
+  },
+  "settings.updateAvailable": {
+    "message": "新版本 $1 已在 Firefox 附加组件站上架。",
+    "description": "有可用更新"
+  },
+  "settings.view": {
+    "message": "查看",
+    "description": "查看更新"
+  },
+  "settings.save": {
+    "message": "保存并连接",
+    "description": "设置页主按钮"
+  },
+  "settings.cancel": {
+    "message": "取消",
+    "description": "设置页次按钮"
+  },
+  "settings.snapshotHint": {
+    "message": "页面快照上限为 $1 字符，超出内容会被截断。可在 dsh 插件中调整 snapshotMaxChars。",
+    "description": "快照上限说明"
+  },
+  "brand.name": {
+    "message": "浏览助手",
+    "description": "面板品牌名"
+  },
+  "brand.tagline": {
+    "message": "页面副驾驶",
+    "description": "面板副标题"
+  },
+  "header.settings": {
+    "message": "设置",
+    "description": "设置按钮"
+  },
+  "header.settingsAria": {
+    "message": "打开设置",
+    "description": "设置按钮的无障碍标签"
+  },
+  "banner.tokenRequired": {
+    "message": "连接被拒绝：需要访问令牌。请打开设置，将 ~/.dsh/ext-bridge-token 文件的内容粘贴到 Token 一栏后保存。",
+    "description": "未授权横幅"
+  },
+  "banner.openSettings": {
+    "message": "打开设置",
+    "description": "打开设置"
+  },
+  "banner.viewUpdate": {
+    "message": "查看更新",
+    "description": "查看更新"
+  },
+  "banner.dismissUpdate": {
+    "message": "忽略本次更新提示",
+    "description": "关闭更新提示"
+  },
+  "banner.versionMismatch": {
+    "message": "组件版本不一致：插件 $1 / 扩展 $2。请同时更新两端（插件经 npm 或 dsh plugin 更新，扩展在附加组件站更新或重新载入）。",
+    "description": "版本不一致横幅"
+  },
+  "banner.hostPermission": {
+    "message": "需要授权「访问所有网站数据」才能读取页面内容。",
+    "description": "主机权限横幅"
+  },
+  "banner.grant": {
+    "message": "授权",
+    "description": "授予主机权限"
+  },
+  "session.cardAria": {
+    "message": "当前会话",
+    "description": "会话卡片无障碍标签"
+  },
+  "session.current": {
+    "message": "当前会话",
+    "description": "会话卡片小标题"
+  },
+  "session.none": {
+    "message": "未选择会话",
+    "description": "无当前会话"
+  },
+  "session.switch": {
+    "message": "切换会话",
+    "description": "会话切换按钮"
+  },
+  "session.list": {
+    "message": "会话列表",
+    "description": "会话菜单无障碍标签"
+  },
+  "session.new": {
+    "message": "＋ 新建会话",
+    "description": "新建会话"
+  },
+  "session.empty": {
+    "message": "暂无会话",
+    "description": "会话列表为空"
+  },
+  "empty.titleIdle": {
+    "message": "从一个会话开始",
+    "description": "空状态标题"
+  },
+  "empty.titleReady": {
+    "message": "把这个页面交给我",
+    "description": "空状态标题"
+  },
+  "empty.body": {
+    "message": "我可以阅读页面、查找信息，也可以替你点击、填写和导航。",
+    "description": "空状态说明"
+  },
+  "empty.newChat": {
+    "message": "＋ 新建会话",
+    "description": "空状态新建按钮"
+  },
+  "msg.assistantAlt": {
+    "message": "助手",
+    "description": "助手头像的替代文本"
+  },
+  "progress.workingAria": {
+    "message": "助手正在处理",
+    "description": "进度条的无障碍标签"
+  },
+  "msg.jumpBottom": {
+    "message": "回到底部",
+    "description": "回到底部按钮"
+  },
+  "pending.remaining": {
+    "message": "还有 $1 项待处理（处理完当前这项后依次显示）。",
+    "description": "同会话多张卡片"
+  },
+  "pending.otherSessions": {
+    "message": "其它会话有 $1 项待处理（问答/审批）。",
+    "description": "其它会话待处理"
+  },
+  "pending.go": {
+    "message": "前往",
+    "description": "跳转到其它会话"
+  },
+  "draft.imageAlt": {
+    "message": "图片附件",
+    "description": "附件缩略图的替代文本"
+  },
+  "draft.remove": {
+    "message": "移除附件",
+    "description": "移除附件按钮"
+  },
+  "composer.placeholderConnected": {
+    "message": "告诉我你想在这个会话里做什么…（可直接粘贴附件）",
+    "description": "输入框占位符"
+  },
+  "composer.placeholderOffline": {
+    "message": "连接 dsh 后即可开始",
+    "description": "未连接时的输入框占位符"
+  },
+  "composer.hint": {
+    "message": "Enter 发送 · Shift + Enter 换行",
+    "description": "输入区提示"
+  },
+  "composer.addAttachment": {
+    "message": "添加附件",
+    "description": "附件按钮"
+  },
+  "composer.addAttachmentTitle": {
+    "message": "添加附件（图片或文本文件，也可直接粘贴）",
+    "description": "附件按钮提示"
+  },
+  "composer.permissionAria": {
+    "message": "权限级别",
+    "description": "权限按钮的无障碍标签"
+  },
+  "composer.stop": {
+    "message": "停止",
+    "description": "停止按钮"
+  },
+  "composer.stopTitle": {
+    "message": "停止生成",
+    "description": "停止按钮提示"
+  },
+  "composer.send": {
+    "message": "发送消息",
+    "description": "发送按钮"
+  },
+  "perm.menuTitle": {
+    "message": "权限级别",
+    "description": "权限菜单标题"
+  },
+  "bg.deny.read": {
+    "message": "读取页面内容已被拒绝",
+    "description": "权限拒绝：读操作"
+  },
+  "bg.deny.action": {
+    "message": "页面操作已被拒绝",
+    "description": "权限拒绝：写操作"
+  },
+  "bg.deny.reason": {
+    "message": "当前权限级别为「$1」，$2（侧边栏盾牌菜单可切换级别）",
+    "description": "权限拒绝原因（$1 级别，$2 被拒动作）"
+  },
+  "bg.notConnected": {
+    "message": "未连接 dsh（请检查设置中的地址与 token）",
+    "description": "面板可见：桥不可用"
   }
 }

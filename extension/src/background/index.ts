@@ -31,6 +31,7 @@ import { checkAmoUpdate, type AmoUpdateInfo } from './updates.ts'
 import { waitForTabComplete } from './tab-utils.ts'
 import { registerToolbarAction, type SidebarActionApi } from './toolbar.ts'
 import { TransientInteractions } from './transient-interactions.ts'
+import { t } from '../panel/i18n.ts'
 
 /** User settings persisted in browser.storage.local. */
 export interface Settings {
@@ -606,7 +607,7 @@ async function startBridge(): Promise<void> {
 /** Remote RPC with a helpful error when the bridge is down. */
 async function gatewayRpc(method: string, args: Record<string, unknown>): Promise<unknown> {
   if (rpc === null || bridge === null || !bridge.connected) {
-    throw new Error('未连接 dsh（请检查设置中的地址与 token）')
+    throw new Error(t('bg.notConnected'))
   }
   return rpc.request(method, args)
 }
@@ -657,7 +658,7 @@ browser.runtime.onConnect.addListener((port) => {
       case 'stream.open': {
         const openMsg = message as { id: string; method: string; args?: Record<string, unknown> }
         if (bridge === null || !bridge.connected) {
-          postToPort(port, { type: 'stream.error', id: openMsg.id, message: '未连接 dsh（请检查设置中的地址与 token）' })
+          postToPort(port, { type: 'stream.error', id: openMsg.id, message: t('bg.notConnected') })
           break
         }
         streamOwners.set(openMsg.id, port)

@@ -8,6 +8,7 @@
  */
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { t, type MessageKey } from './i18n.ts'
 import type { BridgeCaps } from 'dsh-browser-firefox/src/protocol.ts'
 import { sessionFollowArgs } from 'dsh-browser-firefox/src/session-follow.ts'
 import type { BridgeState } from '../background/bridge.ts'
@@ -66,12 +67,12 @@ import {
   type SessionFollowFrameView,
 } from './events.ts'
 
-const STATE_LABEL: Record<BridgeState, string> = {
-  connected: '已连接',
-  connecting: '连接中…',
-  reconnecting: '重连中…',
-  stopped: '未连接',
-  unauthorized: '需要 Token',
+const STATE_LABEL_KEY: Record<BridgeState, MessageKey> = {
+  connected: 'state.connected',
+  connecting: 'state.connecting',
+  reconnecting: 'state.reconnecting',
+  stopped: 'state.stopped',
+  unauthorized: 'state.unauthorized',
 }
 
 function PaperclipIcon(): React.JSX.Element {
@@ -177,7 +178,7 @@ function CopyButton({ text }: { text: string }): React.JSX.Element {
     timerRef.current = setTimeout(() => setCopied(false), 1_200)
   }
   return (
-    <button className="copy-btn" onClick={() => void copy()} aria-label="复制消息" title={copied ? '已复制' : '复制'}>
+    <button className="copy-btn" onClick={() => void copy()} aria-label={t('msg.copy')} title={copied ? t('msg.copied') : t('msg.copyShort')}>
       {copied ? '✓' : <CopyIcon />}
     </button>
   )
@@ -195,11 +196,11 @@ const ToolActivity = memo(function ToolActivity({ row }: { row: Row }): React.JS
   return (
     <div className={`tool-activity ${running ? 'running' : 'complete'}`} role="status">
       <span className="tool-copy">
-        <span className="tool-label">页面操作</span>
+        <span className="tool-label">{t('tool.sectionLabel')}</span>
         <span className="tool-summary">{row.text}</span>
       </span>
-      <span className="tool-state" aria-label={running ? '进行中' : '已完成'}>
-        {running ? '进行中' : '完成'}
+      <span className="tool-state" aria-label={running ? t('tool.runningAria') : t('tool.doneAria')}>
+        {running ? t('tool.running') : t('tool.done')}
       </span>
     </div>
   )
@@ -316,7 +317,7 @@ export function App(): React.JSX.Element {
         const draft = await readDraft(file, imageLimits)
         setDrafts((prev) => {
           if (prev.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
-            setImageError(`每条消息最多 ${MAX_ATTACHMENTS_PER_MESSAGE} 个附件`)
+            setImageError(t('err.tooManyAttachments', [String(MAX_ATTACHMENTS_PER_MESSAGE)]))
             return prev
           }
           if (draft.kind === 'image') {
@@ -327,14 +328,14 @@ export function App(): React.JSX.Element {
                 imageLimits,
               )
             } catch (cause) {
-              setImageError(cause instanceof Error ? cause.message : '附件超出限制')
+              setImageError(cause instanceof Error ? cause.message : t('err.attachmentLimit'))
               return prev
             }
           }
           return [...prev, draft]
         })
       } catch (cause) {
-        setImageError(cause instanceof Error ? cause.message : '附件读取失败')
+        setImageError(cause instanceof Error ? cause.message : t('err.attachmentRead'))
       }
     }
   }
@@ -442,13 +443,13 @@ export function App(): React.JSX.Element {
       if (disposition === 'accepted') {
         setApprovals((prev) => removePending(prev, target))
       } else if (disposition === 'not-pending') {
-        setError('这条审批已在其他窗口处理或已失效。')
+        setError(t('err.approvalStale'))
         setApprovals((prev) => removePending(prev, target))
       } else {
-        setError('审批未被接受，请重试。')
+        setError(t('err.approvalRejected'))
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '审批提交失败')
+      setError(cause instanceof Error ? cause.message : t('err.approvalFailed'))
     } finally {
       setApprovalBusy(null)
     }
@@ -459,11 +460,11 @@ export function App(): React.JSX.Element {
     setModelCatalogError(null)
     try {
       const catalog = parseModelCatalog(await api.rpc('session/modelCatalog', {}))
-      if (catalog === undefined) throw new Error('目录响应无法解析')
+      if (catalog === undefined) throw new Error(t('err.catalogUnparsable'))
       setModelCatalog(catalog)
     } catch (cause) {
       setModelCatalog(null)
-      setModelCatalogError(cause instanceof Error ? cause.message : '模型目录加载失败')
+      setModelCatalogError(cause instanceof Error ? cause.message : t('err.catalogFailed'))
     }
   }
 
@@ -531,13 +532,13 @@ export function App(): React.JSX.Element {
       if (disposition === 'accepted') {
         setQuestions((prev) => removePending(prev, target))
       } else if (disposition === 'not-pending') {
-        setError('这个问题已在其他窗口处理或已失效。')
+        setError(t('err.questionStale'))
         setQuestions((prev) => removePending(prev, target))
       } else {
-        setError('回答未被接受，请检查后重试。')
+        setError(t('err.questionRejected'))
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '回答提交失败')
+      setError(cause instanceof Error ? cause.message : t('err.answerFailed'))
     } finally {
       setQuestionBusy(null)
     }
@@ -694,8 +695,8 @@ export function App(): React.JSX.Element {
       setRows((prev) => {
         const last = prev[prev.length - 1]
         if (last?.kind === 'tool' && last.status === 'running') return completeLastTool(prev, nextSeq())
-        if (last?.kind === 'tool' && last.text.endsWith('执行代码')) return prev
-        return completeLastTool(appendLiveRow(prev, 'tool', '执行代码', nextSeq()), nextSeq())
+        if (last?.kind === 'tool' && last.text.endsWith(t('tool.runCode'))) return prev
+        return completeLastTool(appendLiveRow(prev, 'tool', t('tool.runCode'), nextSeq()), nextSeq())
       })
       return
     }
@@ -751,7 +752,7 @@ export function App(): React.JSX.Element {
       setModelSelection(null)
       pendingModelRef.current = null
       void persistSessionId(created.sessionId)
-      setLocalNew((prev) => [{ sessionId: created.sessionId, title: '新会话', updatedAt: Date.now() }, ...prev])
+      setLocalNew((prev) => [{ sessionId: created.sessionId, title: t('session.newTitle'), updatedAt: Date.now() }, ...prev])
       setSessionPickerOpen(false)
       // provisional 会话的 follow 必然先失败几次（物化前），重试足够覆盖到首个 prompt。
       openFollow(created.sessionId)
@@ -943,10 +944,10 @@ export function App(): React.JSX.Element {
   }
 
   // 状态栏只显示连接状态；快照上限是技术细节，在设置页说明（见 hint）。
-  const statusText = useMemo(() => STATE_LABEL[state], [state])
+  const statusText = useMemo(() => t(STATE_LABEL_KEY[state]), [state])
   const currentSessionTitle = useMemo(() => {
     if (currentSessionId === null) return null
-    return sessions.find((s) => s.sessionId === currentSessionId)?.title ?? '新会话'
+    return sessions.find((s) => s.sessionId === currentSessionId)?.title ?? t('session.newTitle')
   }, [sessions, currentSessionId])
 
   /** 当前会话的待回答问题（渲染 QuestionCard；其余会话的入列等待切换）。 */
@@ -989,62 +990,62 @@ export function App(): React.JSX.Element {
     return (
       <div className="settings">
         <div className="settings-heading">
-          <button className="icon-button" onClick={() => setShowSettings(false)} aria-label="返回对话"><BackIcon /></button>
+          <button className="icon-button" onClick={() => setShowSettings(false)} aria-label={t('settings.back')}><BackIcon /></button>
           <div>
-            <span className="eyebrow">偏好设置</span>
-            <h1>连接与隐私</h1>
+            <span className="eyebrow">{t('settings.eyebrow')}</span>
+            <h1>{t('settings.title')}</h1>
           </div>
         </div>
         <div className="settings-panel">
           <label>
-            <span>桥地址</span>
-            <small>留空时自动检测本机服务</small>
+            <span>{t('settings.bridgeLabel')}</span>
+            <small>{t('settings.bridgeHint')}</small>
             <input
               value={settings?.bridgeUrl ?? ''}
               onChange={(e) => setSettings((prev) => prev === null ? prev : { ...prev, bridgeUrl: e.target.value })}
-              placeholder="自动检测 3080 / 3081 / 3090 / 14389 / 43189"
+              placeholder={t('settings.bridgePlaceholder')}
             />
           </label>
           <label>
             <span>Token</span>
-            <small>Firefox 必填：复制 ~/.dsh/ext-bridge-token 文件内容</small>
+            <small>{t('settings.tokenHint')}</small>
             <input
               type="password"
               value={settings?.token ?? ''}
               onChange={(e) => setSettings((prev) => prev === null ? prev : { ...prev, token: e.target.value })}
-              placeholder="~/.dsh/ext-bridge-token 的内容"
+              placeholder={t('settings.tokenPlaceholder')}
             />
           </label>
         </div>
         <div className="settings-versions">
-          <span className="eyebrow">版本</span>
+          <span className="eyebrow">{t('settings.versionEyebrow')}</span>
           <dl>
             <div>
-              <dt>扩展</dt>
+              <dt>{t('settings.extensionVersion')}</dt>
               <dd>{extensionVersion}</dd>
             </div>
             <div>
-              <dt>dsh 插件</dt>
+              <dt>{t('settings.pluginVersion')}</dt>
               <dd>{pluginVersionLabel(pluginVersion, state)}</dd>
             </div>
           </dl>
           {versionMismatch(extensionVersion, pluginVersion) && (
             <p className="settings-warning" role="alert">
-              两端版本不一致，请同时更新：插件经 npm / dsh plugin 更新，扩展在附加组件站更新或重新载入。
+              {t('settings.versionMismatch')}
             </p>
           )}
           {update !== null && (
             <p className="settings-note">
-              新版本 {update.version} 已在 Firefox 附加组件站上架。
-              <button className="secondary" onClick={() => { void browser.tabs.create({ url: update.url }) }}>查看</button>
+              {t('settings.updateAvailable', [update.version])}
+              <button className="secondary" onClick={() => { void browser.tabs.create({ url: update.url }) }}>{t('settings.view')}</button>
             </p>
           )}
         </div>
         <div className="settings-actions">
-          <button className="primary" onClick={saveSettings}>保存并连接</button>
-          <button className="secondary" onClick={() => setShowSettings(false)}>取消</button>
+          <button className="primary" onClick={saveSettings}>{t('settings.save')}</button>
+          <button className="secondary" onClick={() => setShowSettings(false)}>{t('settings.cancel')}</button>
         </div>
-        <p className="hint">页面快照上限为 {caps?.snapshotMaxChars ?? 12000} 字符，超出内容会被截断。可在 dsh 插件中调整 snapshotMaxChars。</p>
+        <p className="hint">{t('settings.snapshotHint', [String(caps?.snapshotMaxChars ?? 12000)])}</p>
       </div>
     )
   }
@@ -1054,40 +1055,40 @@ export function App(): React.JSX.Element {
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark"><img src={whaleUrl} alt="" /></span>
-          <span className="brand-copy"><strong>浏览助手</strong><small>页面副驾驶</small></span>
+          <span className="brand-copy"><strong>{t('brand.name')}</strong><small>{t('brand.tagline')}</small></span>
         </div>
         <span className="connection" role="status"><span className={`dot ${state}`} />{statusText}</span>
-        <button className="icon-button" onClick={() => setShowSettings(true)} aria-label="打开设置" title="设置"><SettingsIcon /></button>
+        <button className="icon-button" onClick={() => setShowSettings(true)} aria-label={t('header.settingsAria')} title={t('header.settings')}><SettingsIcon /></button>
       </header>
       {state === 'unauthorized' && (
         <div className="auth-banner" role="alert">
-          连接被拒绝：需要访问令牌。请打开设置，将 <code>~/.dsh/ext-bridge-token</code> 文件的内容粘贴到 Token 一栏后保存。
-          <button className="secondary" onClick={() => setShowSettings(true)}>打开设置</button>
+          {t('banner.tokenRequired')}
+          <button className="secondary" onClick={() => setShowSettings(true)}>{t('banner.openSettings')}</button>
         </div>
       )}
       {update !== null && (
         <div className="auth-banner update-banner" role="status">
-          新版本 {update.version} 已在 Firefox 附加组件站上架。
-          <button className="secondary" onClick={() => { void browser.tabs.create({ url: update.url }) }}>查看更新</button>
-          <button className="chip-close" onClick={() => setUpdate(null)} aria-label="忽略本次更新提示">×</button>
+          {t('settings.updateAvailable', [update.version])}
+          <button className="secondary" onClick={() => { void browser.tabs.create({ url: update.url }) }}>{t('banner.viewUpdate')}</button>
+          <button className="chip-close" onClick={() => setUpdate(null)} aria-label={t('banner.dismissUpdate')}>×</button>
         </div>
       )}
       {versionMismatch(extensionVersion, pluginVersion) && (
         <div className="auth-banner mismatch-banner" role="alert">
-          组件版本不一致：插件 {pluginVersion} / 扩展 {extensionVersion}。请同时更新两端（插件经 npm 或 dsh plugin 更新，扩展在附加组件站更新或重新载入）。
+          {t('banner.versionMismatch', [pluginVersion ?? '', extensionVersion])}
         </div>
       )}
       {hostPermission === false && (
         <div className="auth-banner permission-banner" role="alert">
-          需要授权「访问所有网站数据」才能读取页面内容。
-          <button className="secondary" onClick={() => { void grantHostPermission() }}>授权</button>
+          {t('banner.hostPermission')}
+          <button className="secondary" onClick={() => { void grantHostPermission() }}>{t('banner.grant')}</button>
         </div>
       )}
-      <section className="context-card" aria-label="当前会话" ref={cardRef}>
+      <section className="context-card" aria-label={t('session.cardAria')} ref={cardRef}>
         <span className="context-icon"><PageIcon /></span>
         <span className="context-copy">
-          <small>当前会话</small>
-          <strong title={currentSessionTitle ?? undefined}>{currentSessionTitle ?? '未选择会话'}</strong>
+          <small>{t('session.current')}</small>
+          <strong title={currentSessionTitle ?? undefined}>{currentSessionTitle ?? t('session.none')}</strong>
         </span>
         <ModelPicker
           catalog={modelCatalog}
@@ -1099,13 +1100,13 @@ export function App(): React.JSX.Element {
           onRetry={() => { void loadModelCatalog() }}
         />
         <button className="context-switcher" onClick={() => setSessionPickerOpen((v) => !v)}
-          aria-haspopup="listbox" aria-expanded={sessionPickerOpen} aria-label="切换会话" title="切换会话">
+          aria-haspopup="listbox" aria-expanded={sessionPickerOpen} aria-label={t('session.switch')} title={t('session.switch')}>
           <SwapIcon />
         </button>
         {sessionPickerOpen && (
-          <div className="session-picker" role="listbox" aria-label="会话列表">
+          <div className="session-picker" role="listbox" aria-label={t('session.list')}>
             <button className="session-picker-new" onClick={() => { void createSession() }}>
-              ＋ 新建会话
+              {t('session.new')}
             </button>
             {sessions.map((s) => (
               <button key={s.sessionId} role="option" aria-selected={s.sessionId === currentSessionId}
@@ -1114,7 +1115,7 @@ export function App(): React.JSX.Element {
                 {s.title}
               </button>
             ))}
-            {sessions.length === 0 && <span className="session-picker-empty">暂无会话</span>}
+            {sessions.length === 0 && <span className="session-picker-empty">{t('session.empty')}</span>}
           </div>
         )}
       </section>
@@ -1124,19 +1125,19 @@ export function App(): React.JSX.Element {
           <div className="empty">
             <span className="empty-logo"><img src={whaleUrl} alt="" /></span>
             <div>
-              <h1>{sessionRef.current === null ? '从一个会话开始' : '把这个页面交给我'}</h1>
-              <p>我可以阅读页面、查找信息，也可以替你点击、填写和导航。</p>
+              <h1>{sessionRef.current === null ? t('empty.titleIdle') : t('empty.titleReady')}</h1>
+              <p>{t('empty.body')}</p>
             </div>
             {sessionRef.current === null && (
               <button disabled={state !== 'connected'} onClick={() => { void createSession() }}>
-                ＋ 新建会话
+                {t('empty.newChat')}
               </button>
             )}
           </div>
         )}
         {rows.map((row) => (
           <div key={row.seq} className={`row ${row.kind}`}>
-            {row.kind === 'assistant' && <span className="assistant-avatar"><img src={whaleUrl} alt="助手" /></span>}
+            {row.kind === 'assistant' && <span className="assistant-avatar"><img src={whaleUrl} alt={t('msg.assistantAlt')} /></span>}
             {row.kind === 'tool' ? <ToolActivity row={row} /> : <MessageBody row={row} />}
             {(row.kind === 'user' || row.kind === 'assistant')
               && row.images !== undefined && row.images.length > 0 && currentSessionId !== null && (
@@ -1151,7 +1152,7 @@ export function App(): React.JSX.Element {
           </div>
         ))}
         {working && question === null && (
-          <div className="ai-progress" role="status" aria-label="助手正在处理">
+          <div className="ai-progress" role="status" aria-label={t('progress.workingAria')}>
             <span className="assistant-avatar"><img src={whaleUrl} alt="" /></span>
             <span className="progress-dots" aria-hidden="true"><i /><i /><i /></span>
             <span>{progressLabel(rows)}</span>
@@ -1159,12 +1160,12 @@ export function App(): React.JSX.Element {
         )}
         </div>
         {showJump && (
-          <button className="jump-bottom" onClick={jumpToBottom} aria-label="回到底部" title="回到底部"><DownIcon /></button>
+          <button className="jump-bottom" onClick={jumpToBottom} aria-label={t('msg.jumpBottom')} title={t('msg.jumpBottom')}><DownIcon /></button>
         )}
       </div>
       {sameSessionPendingCount > 1 && (
         <div className="pending-elsewhere" role="status">
-          还有 {sameSessionPendingCount - 1} 项待处理（处理完当前这项后依次显示）。
+          {t('pending.remaining', [String(sameSessionPendingCount - 1)])}
         </div>
       )}
       {approval !== null && (
@@ -1177,8 +1178,8 @@ export function App(): React.JSX.Element {
       )}
       {otherSessionPending.length > 0 && (
         <div className="auth-banner pending-elsewhere" role="status">
-          其它会话有 {otherSessionPending.length} 项待处理（问答/审批）。
-          <button className="secondary" onClick={() => selectSession(otherSessionPending[0] as string)}>前往</button>
+          {t('pending.otherSessions', [String(otherSessionPending.length)])}
+          <button className="secondary" onClick={() => selectSession(otherSessionPending[0] as string)}>{t('pending.go')}</button>
         </div>
       )}
       {question !== null && (
@@ -1198,9 +1199,9 @@ export function App(): React.JSX.Element {
               {drafts.map((draft) => (
                 <span key={draft.id} className={draft.kind === 'image' ? 'image-chip' : 'file-chip'}>
                   {draft.kind === 'image'
-                    ? <img src={`data:${draft.mediaType};base64,${draft.data}`} alt={draft.name ?? '图片附件'} />
+                    ? <img src={`data:${draft.mediaType};base64,${draft.data}`} alt={draft.name ?? t('draft.imageAlt')} />
                     : <span className="file-chip-name" title={draft.name}>📄 {draft.name}</span>}
-                  <button className="chip-close" onClick={() => setDrafts((prev) => prev.filter((d) => d.id !== draft.id))} aria-label="移除附件">×</button>
+                  <button className="chip-close" onClick={() => setDrafts((prev) => prev.filter((d) => d.id !== draft.id))} aria-label={t('draft.remove')}>×</button>
                 </span>
               ))}
             </div>
@@ -1223,14 +1224,14 @@ export function App(): React.JSX.Element {
                 void addAttachmentFiles(files)
               }
             }}
-            placeholder={state === 'connected' ? '告诉我你想在这个会话里做什么…（可直接粘贴附件）' : '连接 dsh 后即可开始'}
+            placeholder={state === 'connected' ? t('composer.placeholderConnected') : t('composer.placeholderOffline')}
             disabled={state !== 'connected'}
             rows={2}
           />
           <div className="composer-actions">
-            <span>Enter 发送 · Shift + Enter 换行</span>
+            <span>{t('composer.hint')}</span>
             <div className="composer-buttons">
-              <label className="icon-button" aria-label="添加附件" title="添加附件（图片或文本文件，也可直接粘贴）">
+              <label className="icon-button" aria-label={t('composer.addAttachment')} title={t('composer.addAttachmentTitle')}>
                 <PaperclipIcon />
                 <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.json,.jsonl,.log,.csv,.tsv,.xml,.yaml,.yml,.toml,.ini,.ts,.tsx,.js,.jsx,.py,.sh,.css,.html,.sql,.diff,.patch,text/*" multiple hidden
                   onChange={(e) => {
@@ -1246,23 +1247,23 @@ export function App(): React.JSX.Element {
                   onClick={() => setPermMenuOpen((v) => !v)}
                   aria-haspopup="menu"
                   aria-expanded={permMenuOpen}
-                  aria-label="权限级别"
+                  aria-label={t('composer.permissionAria')}
                   title={permissionLevelShort(settings?.permissionLevel ?? 'read')}
                 >
                   <ShieldIcon />
                 </button>
               </div>
               {working ? (
-                <button className="stop" onClick={() => { void cancelTurn() }} aria-label="停止" title="停止生成">■</button>
+                <button className="stop" onClick={() => { void cancelTurn() }} aria-label={t('composer.stop')} title={t('composer.stopTitle')}>■</button>
               ) : (
-                <button onClick={() => void send()} disabled={state !== 'connected' || busy || (input.trim() === '' && drafts.length === 0)} aria-label="发送消息"><SendIcon /></button>
+                <button onClick={() => void send()} disabled={state !== 'connected' || busy || (input.trim() === '' && drafts.length === 0)} aria-label={t('composer.send')}><SendIcon /></button>
               )}
             </div>
           </div>
         </div>
         {permMenuOpen && (
-          <div className="perm-menu" role="menu" aria-label="权限级别" ref={permMenuRef}>
-            <div className="perm-menu-title">权限级别</div>
+          <div className="perm-menu" role="menu" aria-label={t('composer.permissionAria')} ref={permMenuRef}>
+            <div className="perm-menu-title">{t('perm.menuTitle')}</div>
             {(['locked', 'read', 'readwrite'] as PermissionLevel[]).map((level) => {
               const active = (settings?.permissionLevel ?? 'read') === level
               return (

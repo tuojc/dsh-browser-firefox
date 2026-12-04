@@ -398,5 +398,349 @@
   "model.default": {
     "message": "Default model",
     "description": "未选择模型时的显示名"
+  },
+  "state.connected": {
+    "message": "Connected",
+    "description": "桥连接状态"
+  },
+  "state.connecting": {
+    "message": "Connecting…",
+    "description": "桥连接状态"
+  },
+  "state.reconnecting": {
+    "message": "Reconnecting…",
+    "description": "桥连接状态"
+  },
+  "state.stopped": {
+    "message": "Not connected",
+    "description": "桥连接状态"
+  },
+  "state.unauthorized": {
+    "message": "Token required",
+    "description": "桥认证失败"
+  },
+  "msg.copy": {
+    "message": "Copy message",
+    "description": "消息复制按钮的无障碍标签"
+  },
+  "msg.copied": {
+    "message": "Copied",
+    "description": "复制成功"
+  },
+  "msg.copyShort": {
+    "message": "Copy",
+    "description": "复制按钮标题"
+  },
+  "tool.sectionLabel": {
+    "message": "Page actions",
+    "description": "工具行的分组标签"
+  },
+  "tool.runningAria": {
+    "message": "In progress",
+    "description": "工具行状态的无障碍标签"
+  },
+  "tool.doneAria": {
+    "message": "Done",
+    "description": "工具行状态的无障碍标签"
+  },
+  "tool.running": {
+    "message": "Running",
+    "description": "工具行状态文字"
+  },
+  "tool.done": {
+    "message": "Done",
+    "description": "工具行状态文字"
+  },
+  "err.tooManyAttachments": {
+    "message": "Up to $1 attachments per message",
+    "description": "超出附件数量"
+  },
+  "err.attachmentLimit": {
+    "message": "Attachment exceeds the limit",
+    "description": "附件超限兜底"
+  },
+  "err.attachmentRead": {
+    "message": "Could not read the attachment",
+    "description": "附件读取失败兜底"
+  },
+  "err.approvalStale": {
+    "message": "This approval was handled in another window or has expired.",
+    "description": "审批已失效"
+  },
+  "err.approvalRejected": {
+    "message": "The approval was not accepted; please try again.",
+    "description": "审批未被受理"
+  },
+  "err.approvalFailed": {
+    "message": "Submitting the approval failed",
+    "description": "审批提交异常兜底"
+  },
+  "err.catalogUnparsable": {
+    "message": "The model catalogue response could not be parsed",
+    "description": "模型目录响应异常"
+  },
+  "err.catalogFailed": {
+    "message": "Loading the model catalogue failed",
+    "description": "模型目录加载失败兜底"
+  },
+  "err.questionStale": {
+    "message": "This question was handled in another window or has expired.",
+    "description": "问答已失效"
+  },
+  "err.questionRejected": {
+    "message": "The answer was not accepted; please check it and try again.",
+    "description": "回答未受理"
+  },
+  "err.answerFailed": {
+    "message": "Submitting the answer failed",
+    "description": "回答提交异常兜底"
+  },
+  "settings.back": {
+    "message": "Back to the conversation",
+    "description": "设置页返回按钮"
+  },
+  "settings.eyebrow": {
+    "message": "Preferences",
+    "description": "设置页顶部小标题"
+  },
+  "settings.title": {
+    "message": "Connection and privacy",
+    "description": "设置页标题"
+  },
+  "settings.bridgeLabel": {
+    "message": "Bridge address",
+    "description": "设置项标签"
+  },
+  "settings.bridgeHint": {
+    "message": "Leave empty to detect the local service automatically",
+    "description": "桥地址说明"
+  },
+  "settings.bridgePlaceholder": {
+    "message": "Auto-detect 3080 / 3081 / 3090 / 14389 / 43189",
+    "description": "桥地址占位符"
+  },
+  "settings.tokenLabel": {
+    "message": "Token",
+    "description": "设置项标签"
+  },
+  "settings.tokenHint": {
+    "message": "Required in Firefox: paste the contents of ~/.dsh/ext-bridge-token",
+    "description": "Token 说明"
+  },
+  "settings.tokenPlaceholder": {
+    "message": "Contents of ~/.dsh/ext-bridge-token",
+    "description": "Token 占位符"
+  },
+  "settings.versionEyebrow": {
+    "message": "Versions",
+    "description": "版本区块小标题"
+  },
+  "settings.extensionVersion": {
+    "message": "Extension",
+    "description": "版本行标签"
+  },
+  "settings.pluginVersion": {
+    "message": "dsh plugin",
+    "description": "版本行标签"
+  },
+  "settings.versionMismatch": {
+    "message": "The two ends differ in version; update both: the plugin through npm or dsh plugin, the extension from addons.mozilla.org or by reloading it.",
+    "description": "版本不一致说明"
+  },
+  "settings.updateAvailable": {
+    "message": "Version $1 is available on addons.mozilla.org.",
+    "description": "有可用更新"
+  },
+  "settings.view": {
+    "message": "View",
+    "description": "查看更新"
+  },
+  "settings.save": {
+    "message": "Save and connect",
+    "description": "设置页主按钮"
+  },
+  "settings.cancel": {
+    "message": "Cancel",
+    "description": "设置页次按钮"
+  },
+  "settings.snapshotHint": {
+    "message": "Snapshots are capped at $1 characters; anything beyond is truncated. Adjust snapshotMaxChars in the dsh plugin to change it.",
+    "description": "快照上限说明"
+  },
+  "brand.name": {
+    "message": "Browser assistant",
+    "description": "面板品牌名"
+  },
+  "brand.tagline": {
+    "message": "Page copilot",
+    "description": "面板副标题"
+  },
+  "header.settings": {
+    "message": "Settings",
+    "description": "设置按钮"
+  },
+  "header.settingsAria": {
+    "message": "Open settings",
+    "description": "设置按钮的无障碍标签"
+  },
+  "banner.tokenRequired": {
+    "message": "The connection was refused: an access token is required. Open settings and paste the contents of ~/.dsh/ext-bridge-token into the Token field.",
+    "description": "未授权横幅"
+  },
+  "banner.openSettings": {
+    "message": "Open settings",
+    "description": "打开设置"
+  },
+  "banner.viewUpdate": {
+    "message": "View update",
+    "description": "查看更新"
+  },
+  "banner.dismissUpdate": {
+    "message": "Dismiss this update notice",
+    "description": "关闭更新提示"
+  },
+  "banner.versionMismatch": {
+    "message": "Component versions differ: plugin $1 / extension $2. Update both (the plugin through npm or dsh plugin, the extension from addons.mozilla.org or by reloading it).",
+    "description": "版本不一致横幅"
+  },
+  "banner.hostPermission": {
+    "message": "Access to all site data is required to read page content.",
+    "description": "主机权限横幅"
+  },
+  "banner.grant": {
+    "message": "Grant",
+    "description": "授予主机权限"
+  },
+  "session.cardAria": {
+    "message": "Current conversation",
+    "description": "会话卡片无障碍标签"
+  },
+  "session.current": {
+    "message": "Current conversation",
+    "description": "会话卡片小标题"
+  },
+  "session.none": {
+    "message": "No conversation selected",
+    "description": "无当前会话"
+  },
+  "session.switch": {
+    "message": "Switch conversation",
+    "description": "会话切换按钮"
+  },
+  "session.list": {
+    "message": "Conversation list",
+    "description": "会话菜单无障碍标签"
+  },
+  "session.new": {
+    "message": "+ New conversation",
+    "description": "新建会话"
+  },
+  "session.empty": {
+    "message": "No conversations yet",
+    "description": "会话列表为空"
+  },
+  "empty.titleIdle": {
+    "message": "Start with a conversation",
+    "description": "空状态标题"
+  },
+  "empty.titleReady": {
+    "message": "Hand this page to me",
+    "description": "空状态标题"
+  },
+  "empty.body": {
+    "message": "I can read the page, look things up, and click, fill, or navigate on your behalf.",
+    "description": "空状态说明"
+  },
+  "empty.newChat": {
+    "message": "+ New conversation",
+    "description": "空状态新建按钮"
+  },
+  "msg.assistantAlt": {
+    "message": "Assistant",
+    "description": "助手头像的替代文本"
+  },
+  "progress.workingAria": {
+    "message": "The assistant is working",
+    "description": "进度条的无障碍标签"
+  },
+  "msg.jumpBottom": {
+    "message": "Back to bottom",
+    "description": "回到底部按钮"
+  },
+  "pending.remaining": {
+    "message": "$1 more item(s) waiting; they appear one after another.",
+    "description": "同会话多张卡片"
+  },
+  "pending.otherSessions": {
+    "message": "$1 item(s) waiting in other conversations.",
+    "description": "其它会话待处理"
+  },
+  "pending.go": {
+    "message": "Go",
+    "description": "跳转到其它会话"
+  },
+  "draft.imageAlt": {
+    "message": "Image attachment",
+    "description": "附件缩略图的替代文本"
+  },
+  "draft.remove": {
+    "message": "Remove attachment",
+    "description": "移除附件按钮"
+  },
+  "composer.placeholderConnected": {
+    "message": "Tell me what to do in this conversation… (you can paste attachments)",
+    "description": "输入框占位符"
+  },
+  "composer.placeholderOffline": {
+    "message": "Connect to dsh to begin",
+    "description": "未连接时的输入框占位符"
+  },
+  "composer.hint": {
+    "message": "Enter to send · Shift + Enter for a new line",
+    "description": "输入区提示"
+  },
+  "composer.addAttachment": {
+    "message": "Add attachment",
+    "description": "附件按钮"
+  },
+  "composer.addAttachmentTitle": {
+    "message": "Add an attachment (image or text file; pasting works too)",
+    "description": "附件按钮提示"
+  },
+  "composer.permissionAria": {
+    "message": "Permission level",
+    "description": "权限按钮的无障碍标签"
+  },
+  "composer.stop": {
+    "message": "Stop",
+    "description": "停止按钮"
+  },
+  "composer.stopTitle": {
+    "message": "Stop generating",
+    "description": "停止按钮提示"
+  },
+  "composer.send": {
+    "message": "Send message",
+    "description": "发送按钮"
+  },
+  "perm.menuTitle": {
+    "message": "Permission level",
+    "description": "权限菜单标题"
+  },
+  "bg.deny.read": {
+    "message": "Page reads are denied",
+    "description": "权限拒绝：读操作"
+  },
+  "bg.deny.action": {
+    "message": "Page actions are denied",
+    "description": "权限拒绝：写操作"
+  },
+  "bg.deny.reason": {
+    "message": "The current permission level is \"$1\", so $2. Open the shield menu in the sidebar to change the level.",
+    "description": "权限拒绝原因（$1 级别，$2 被拒动作）"
+  },
+  "bg.notConnected": {
+    "message": "Not connected to dsh (check the address and token in settings)",
+    "description": "面板可见：桥不可用"
   }
 }

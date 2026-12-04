@@ -11,6 +11,8 @@
  * @module
  */
 
+import { t, type MessageKey } from '../panel/i18n.ts'
+
 /** What kind of power a tool call exercises over the page. */
 export type ApprovalKind = 'read' | 'action'
 
@@ -47,10 +49,10 @@ export type AuthorizationOutcome =
   | { type: 'allow' }
   | { type: 'deny'; reason: string }
 
-const LEVEL_LABEL: Record<PermissionLevel, string> = {
-  locked: '锁定',
-  read: '只读',
-  readwrite: '读写',
+const LEVEL_LABEL: Record<PermissionLevel, MessageKey> = {
+  locked: 'permission.locked.short',
+  read: 'permission.read.short',
+  readwrite: 'permission.readwrite.short',
 }
 
 /**
@@ -63,6 +65,6 @@ export function authorizeByLevel(level: PermissionLevel, kind: ApprovalKind): Au
   if (level === 'read' && kind === 'read') return { type: 'allow' }
   return {
     type: 'deny',
-    reason: `当前权限级别为「${LEVEL_LABEL[level]}」，${kind === 'read' ? '读取页面内容' : '页面操作'}已被拒绝（侧边栏盾牌菜单可切换级别）`,
+    reason: t('bg.deny.reason', [t(LEVEL_LABEL[level]), kind === 'read' ? t('bg.deny.read') : t('bg.deny.action')]),
   }
 }
