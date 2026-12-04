@@ -18,6 +18,7 @@ function stubContext(probe?: Probe): Context {
     typertGateway: {
       invoke: async () => null,
       stream: async () => (async function* () { /* no frames */ })(),
+      hasLiveClient: () => false,
       wireStream: { failure: (error: unknown) => ({ code: 'internal', message: String(error), details: {} }) },
     },
     webServer: { port: 0, registerUpgrade: () => () => {}, register: () => () => {} },
@@ -68,6 +69,9 @@ describe('config', () => {
       ...VALID,
       sessionWorkspacePath: dshHomePath('browser-sessions'),
       deferSessionCreate: true,
+      preferWebAnswerer: true,
+      answerTimeoutMs: 600_000,
+      discoveryBeacon: true,
     })
     expect(new Config().sessionWorkspacePath).toBe(dshHomePath('browser-sessions'))
   })
@@ -80,6 +84,9 @@ describe('config', () => {
       maxInteractiveItems: 3,
       sessionWorkspacePath: '',
       deferSessionCreate: false,
+      preferWebAnswerer: false,
+      answerTimeoutMs: 0,
+      discoveryBeacon: false,
     })).toEqual({
       token: 'fixed',
       toolTimeoutMs: 1,
@@ -87,6 +94,9 @@ describe('config', () => {
       maxInteractiveItems: 3,
       sessionWorkspacePath: '',
       deferSessionCreate: false,
+      preferWebAnswerer: false,
+      answerTimeoutMs: 0,
+      discoveryBeacon: false,
     })
     expect(new Config({ sessionWorkspacePath: '' }).sessionWorkspacePath).toBe('')
   })
@@ -112,7 +122,10 @@ describe('apply', () => {
   it('registers both interaction answerers and delegates while no extension is connected', async () => {
     const probe: Probe = { listeners: new Map(), logs: [] }
     await apply(stubContext(probe), { token: 'fixed-token', ...VALID, sessionWorkspacePath: '' })
-    expect([...probe.listeners.keys()].sort()).toEqual(['approval/request', 'user-questions/request', 'webserver/authorize'])
+    // session/event is the last-active-UI tracker: it attributes prompts that
+    // did not come through the bridge to dsh web.
+    expect([...probe.listeners.keys()].sort())
+      .toEqual(['approval/request', 'session/event', 'user-questions/request', 'webserver/authorize'])
 
     const next = vi.fn(async () => ({ answers: [] }))
     for (const event of ['user-questions/request', 'approval/request']) {
@@ -123,5 +136,30 @@ describe('apply', () => {
     // 无扩展连接 → 两个瀑布都交给下一个 answerer（dsh web）。
     expect(next).toHaveBeenCalledTimes(2)
     expect(probe.logs.filter((line) => line.includes('no-connection'))).toHaveLength(2)
+  })
+
+  it('attributes a prompt that did not cross the bridge to dsh web', async () => {
+    const probe: Probe = { listeners: new Map(), logs: [] }
+    await apply(stubContext(probe), { token: 'fixed-token', ...VALID, sessionWorkspacePath: '' })
+    const onSessionEvent = probe.listeners.get('session/event')?.[0]
+    expect(onSessionEvent).toBeDefined()
+
+    // A dsh web submission (no bridge-minted rpcId) marks the session as web's.
+    await onSessionEvent!(
+      { id: 's1' } as never,
+      { type: 'user/message', data: { source: { kind: 'user', rpcId: 'typed-in-web' } } } as never,
+    )
+    // Runtime context injections say nothing about where the user is looking.
+    await onSessionEvent!(
+      { id: 's2' } as never,
+      { type: 'user/message', data: { source: { kind: 'plugin' } } } as never,
+    )
+
+    // With a live web client and no sidebar activity, the card stays in web.
+    const next = vi.fn(async () => ({ answers: [] }))
+    const listener = probe.listeners.get('user-questions/request')?.[0]
+    await listener!({ agent: { id: 's1' } } as never, next as never)
+    // No extension is connected here, so the extension-only gate answers first.
+    expect(probe.logs.some((line) => line.includes('no-connection'))).toBe(true)
   })
 })

@@ -74,7 +74,9 @@ describe('withSessionWorkspace', () => {
     const creates = calls.filter((call) => call.method === 'session/create')
     expect(creates[0]).toEqual({
       method: 'session/create',
-      args: { request: { sessionId: 'session-chosen', workspaceId: WORKSPACE_ID } },
+      // An explicit cwd is the caller's choice and is passed through without
+      // injecting the browser-sessions workspace.
+      args: { request: { cwd: '/ignored', sessionId: 'session-chosen' } },
     })
     expect(creates[1]).toEqual({
       method: 'session/create',
@@ -112,17 +114,19 @@ describe('withSessionWorkspace', () => {
     const warn = vi.fn()
     const wrapped = withSessionWorkspace(dispatch, workspacePath, warn)
 
-    await wrapped('session/create', { request: { cwd: '/original' } }, SIGNAL)
-    await wrapped('session/create', { request: { cwd: '/original' } }, SIGNAL)
+    await wrapped('session/create', { request: {} }, SIGNAL)
+    await wrapped('session/create', { request: {} }, SIGNAL)
 
     const creates = calls.filter((call) => call.method === 'session/create')
     expect(creates).toHaveLength(2)
-    expect(creates[0]).toEqual({ method: 'session/create', args: { request: { cwd: '/original' } } })
-    expect(warn).toHaveBeenCalledOnce()
+    expect(creates[0]).toEqual({ method: 'session/create', args: { request: {} } })
+    // The missing-id result is a failure too, so it retries on the second
+    // create and warns twice.
+    expect(warn).toHaveBeenCalledTimes(2)
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('returned no workspace id'))
   })
 
-  it('caches a workspace/create business failure and preserves session creation', async () => {
+  it('retries a workspace/create business failure instead of disabling grouping forever', async () => {
     const workspacePath = await tempWorkspacePath()
     const workspaceCreate = vi.fn(async (): Promise<RemoteWireResult> => ({
       ok: false,
@@ -135,7 +139,8 @@ describe('withSessionWorkspace', () => {
     await wrapped('session/create', { request: {} }, SIGNAL)
     await wrapped('session/create', { request: {} }, SIGNAL)
 
-    expect(workspaceCreate).toHaveBeenCalledOnce()
+    // A transient failure is retried on the next create.
+    expect(workspaceCreate).toHaveBeenCalledTimes(2)
     const creates = calls.filter((call) => call.method === 'session/create')
     expect(creates).toHaveLength(2)
     expect(creates[0]!.args).toEqual({ request: {} })
@@ -149,10 +154,10 @@ describe('withSessionWorkspace', () => {
     const warn = vi.fn()
     const wrapped = withSessionWorkspace(dispatch, workspacePath, warn)
 
-    await wrapped('session/create', { request: { cwd: '/original' } }, SIGNAL)
+    await wrapped('session/create', { request: {} }, SIGNAL)
 
     const creates = calls.filter((call) => call.method === 'session/create')
-    expect(creates).toEqual([{ method: 'session/create', args: { request: { cwd: '/original' } } }])
+    expect(creates).toEqual([{ method: 'session/create', args: { request: {} } }])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('domain unavailable'))
   })
 

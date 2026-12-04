@@ -47,8 +47,12 @@ const SETTINGS_DEFAULTS: Settings = {
   permissionLevel: 'read',
 }
 
-/** 自动探测的候选端口（dsh web 默认 3080 及常见 --port 覆盖值；43189 是桌面端用户指南推荐端口，14389 为历史桌面应用端口）。 */
-const DISCOVERY_PORTS = [3080, 3081, 3090, 14389, 43189]
+/**
+ * 自动探测的候选端口：dsh web 默认 3080 及常见 --port 覆盖值；14389 历史端口；
+ * 43189–43198 是插件的发现信标段（上游 natgurlain/dsh-browser-agent 的做法），
+ * 让 Desktop 的临时端口（--port 0）也能被找到。
+ */
+const DISCOVERY_PORTS = [3080, 3081, 3090, 14389, 43189, 43190, 43191, 43192, 43193, 43194, 43195, 43196, 43197, 43198]
 const LEGACY_LOCAL_URL = 'ws://127.0.0.1:3080'
 
 /** 探测本机 dsh 的桥地址：fetch /ext/bridge-config 直到成功。 */
@@ -159,6 +163,10 @@ const streamOwners = new Map<string, chrome.runtime.Port>()
 /** 桥换代（新 socket）：旧订阅已被插件 abort，清路由表面板会在重连后重新订阅。 */
 function dropAllStreams(): void {
   streamOwners.clear()
+  // A socket generation change invalidates every in-flight tool call: the
+  // plugin rejects its own pending entries on replaceConnection, and a late
+  // tool.cancel for an old id must not touch a new generation.
+  inflightToolCalls.clear()
 }
 
 /** 把协商的快照预算下发到所有 http(s) 标签页的 content script（配置生效）。 */
@@ -318,7 +326,14 @@ async function clickAction(call: ToolCall, sessionId: string | undefined, budget
   let tab = state.workingTabId === undefined
     ? undefined
     : await browser.tabs.get(state.workingTabId).catch(() => undefined)
-  tab ??= (await browser.tabs.query({ active: true, lastFocusedWindow: true }))[0]
+  if (state.workingTabId !== undefined && tab === undefined) {
+    // The snapshot's indices came from the now-closed working tab; resolving
+    // them in a different tab could open an unrelated link.
+    return { ok: false, error: { code: 'no-active-tab', message: '工作标签页已关闭，请重新 browser_snapshot' } }
+  }
+  if (tab === undefined) {
+    tab = (await browser.tabs.query({ active: true, lastFocusedWindow: true }))[0]
+  }
   if (tab?.id === undefined) {
     return { ok: false, error: { code: 'no-active-tab', message: '没有活动的标签页可操作' } }
   }
@@ -461,11 +476,20 @@ function routeToolCall(call: ToolCall, expiresAt: number | undefined, sessionId:
     if (state.cancelled) return { ok: false as const, error: { code: 'cancelled' as const, message: '审批期间调用已取消' } }
     return executeToolCall(call, sessionId, title, budget)
   }).then((answer) => {
-    inflightToolCalls.delete(call.id)
     // 调用方已超时/取消（server 已 tool.cancel 并在本地结算）：
     // 迟到的结果直接丢弃，过期动作不能被记为成功。
     if (state.cancelled) return
     sendAnswer(answer)
+  }).catch((error: unknown) => {
+    // executeToolCall/authorizeToolCall may throw (tab removed, tabs.group
+    // rejected, webNavigation failure). Without this handler the promise
+    // rejects unobserved and the host waits the full tool timeout while the
+    // inflight entry leaks forever.
+    if (!state.cancelled) {
+      sendAnswer({ ok: false, error: { code: 'internal', message: `浏览器动作失败: ${error instanceof Error ? error.message : String(error)}` } })
+    }
+  }).finally(() => {
+    inflightToolCalls.delete(call.id)
   })
 }
 
@@ -591,8 +615,10 @@ async function gatewayRpc(method: string, args: Record<string, unknown>): Promis
 
 browser.runtime.onConnect.addListener((port) => {
   if (port.name !== 'dsh-panel') return
+  const wasEmpty = panelPorts.size === 0
   panelPorts.add(port)
   if (bridge === null) void startBridge()
+  if (wasEmpty) bridge?.notifyPanelPresence(true)
   try { port.postMessage({ type: 'status', state: bridge?.state ?? ('stopped' as BridgeState), caps }) } catch { /* port closed */ }
   port.onMessage.addListener((message: unknown) => {
     if (typeof message !== 'object' || message === null) return
@@ -669,6 +695,7 @@ browser.runtime.onConnect.addListener((port) => {
   })
   port.onDisconnect.addListener(() => {
     panelPorts.delete(port)
+    if (panelPorts.size === 0) bridge?.notifyPanelPresence(false)
     // 面板关闭：它名下的流订阅全部收回。
     for (const [id, owner] of [...streamOwners]) {
       if (owner !== port) continue

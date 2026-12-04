@@ -117,7 +117,11 @@ describe('asAnswerPayload', () => {
   it('accepts selected options and custom text', () => {
     expect(asAnswerPayload({ answers: [{ id: 'mode', selected: ['A'] }, { id: 'note', selected: [], custom: 'x' }] }, ids))
       .toEqual({ answers: [{ id: 'mode', selected: ['A'] }, { id: 'note', selected: [], custom: 'x' }] })
-    expect(asAnswerPayload({ answers: [] }, ids)).toEqual({ answers: [] })
+    // The host contract requires exactly one item per question; a partial or
+    // duplicated batch is refused rather than handed to the model.
+    expect(asAnswerPayload({ answers: [] }, ids)).toBeUndefined()
+    expect(asAnswerPayload({ answers: [{ id: 'mode', selected: ['A'] }] }, ids)).toBeUndefined()
+    expect(asAnswerPayload({ answers: [{ id: 'mode', selected: [] }, { id: 'mode', selected: [] }] }, ids)).toBeUndefined()
   })
 
   it('rejects ids not in the requested set and malformed items', () => {

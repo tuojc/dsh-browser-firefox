@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "dsh 浏览器助手",
     "description": "让 DeepSeek Harness 直接读取并操作你正在使用的浏览器标签页——纯文本交互、登录态保留、导航新建标签页并按会话分组。",
-    "version": "0.5.1",
+    "version": "0.5.2",
     "browser_specific_settings": {
         "gecko": {
             "id": "dsh-browser-firefox@example.com",
@@ -72,6 +72,6 @@
         "128": "assets/icons/icon128.png"
     },
     "content_security_policy": {
-        "extension_pages": "script-src 'self'; object-src 'self'; connect-src http://127.0.0.1:3080 http://127.0.0.1:3081 http://127.0.0.1:3090 ws://127.0.0.1:3080 ws://127.0.0.1:3081 ws://127.0.0.1:3090 https://addons.mozilla.org"
+        "extension_pages": "script-src 'self'; object-src 'self'; connect-src http://127.0.0.1:3080 http://127.0.0.1:3081 http://127.0.0.1:3090 http://127.0.0.1:14389 http://127.0.0.1:43189 http://127.0.0.1:43190 http://127.0.0.1:43191 http://127.0.0.1:43192 http://127.0.0.1:43193 http://127.0.0.1:43194 http://127.0.0.1:43195 http://127.0.0.1:43196 http://127.0.0.1:43197 http://127.0.0.1:43198 ws://127.0.0.1:3080 ws://127.0.0.1:3081 ws://127.0.0.1:3090 ws://127.0.0.1:14389 ws://127.0.0.1:43189 ws://127.0.0.1:43190 ws://127.0.0.1:43191 ws://127.0.0.1:43192 ws://127.0.0.1:43193 ws://127.0.0.1:43194 ws://127.0.0.1:43195 ws://127.0.0.1:43196 ws://127.0.0.1:43197 ws://127.0.0.1:43198 https://addons.mozilla.org"
     }
 }

@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
-import { BridgeServer, BridgeToolError, isLoopbackAddress, messageToText, payloadCode, payloadMessage, PRIVILEGED_METHODS } from '../src/server.ts'
+import { ALLOWED_NAMESPACES, BridgeServer, BridgeToolError, DENIED_METHODS, isLoopbackAddress, messageToText, payloadCode, payloadMessage, PRIVILEGED_METHODS } from '../src/server.ts'
 import type { BridgeFrame, RemoteWireResult } from '../src/protocol.ts'
 import { sessionFollowArgs } from '../src/session-follow.ts'
 
@@ -114,7 +114,7 @@ describe('BridgeServer', () => {
     const { ws, frames } = await connect(h.url)
     send(ws, { t: 'hello', token: TOKEN, caps: { snapshotMaxChars: 12000, maxInteractiveItems: 60 } })
     await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
-    expect(frames.find((f) => f.t === 'hello.ok')).toEqual({ t: 'hello.ok', caps: { snapshotMaxChars: 12000, maxInteractiveItems: 60 } })
+    expect(frames.find((f) => f.t === 'hello.ok')).toEqual({ t: 'hello.ok', caps: { snapshotMaxChars: 12000, maxInteractiveItems: 60 }, protocolVersion: 2 })
     ws.close()
   })
 
@@ -184,7 +184,7 @@ describe('BridgeServer', () => {
       const { ws, frames } = await connect(url)
       send(ws, { t: 'hello', token: TOKEN, caps: CAPS, version: '0.4.5' })
       await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
-      expect(frames.find((f) => f.t === 'hello.ok')).toEqual({ t: 'hello.ok', caps: CAPS, version: '0.4.6' })
+      expect(frames.find((f) => f.t === 'hello.ok')).toEqual({ t: 'hello.ok', caps: CAPS, version: '0.4.6', protocolVersion: 2 })
       expect(mismatches).toEqual(['0.4.5'])
       ws.close()
       await waitFor(() => false, 30).catch(() => {})
@@ -206,7 +206,7 @@ describe('BridgeServer', () => {
       const { ws, frames } = await connect(url)
       send(ws, { t: 'hello', token: TOKEN, caps: CAPS })
       await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
-      expect(frames.find((f) => f.t === 'hello.ok')).toEqual({ t: 'hello.ok', caps: CAPS })
+      expect(frames.find((f) => f.t === 'hello.ok')).toEqual({ t: 'hello.ok', caps: CAPS, protocolVersion: 2 })
       ws.close()
     } finally {
       await closeServer(server)
@@ -714,12 +714,43 @@ describe('BridgeServer', () => {
     alive.ws.close()
   })
 
-  it('tripwires the privileged endpoint families against accidental shrinkage', () => {
-    // 宿主 alpha 线新增特权端点时必须同步扩展该名单；此测试防误删。
-    for (const family of ['settings/', 'credentials/', 'directoryPicker/']) {
-      expect([...PRIVILEGED_METHODS].some((m) => m.startsWith(family))).toBe(true)
-    }
+  it('keeps the non-loopback method surface a strict allowlist', () => {
+    // 桥以 owner 身份说话，宿主对 owner 跳过 access 决策——这份白名单是唯一闸门。
+    // 只放行扩展真正调用的三个命名空间；宿主新增端点默认拒绝。
+    expect([...ALLOWED_NAMESPACES].sort()).toEqual(['session', 'userQuestions', 'workspace'])
+    expect(DENIED_METHODS.has('session/openWorkspacePath')).toBe(true)
     expect(PRIVILEGED_METHODS.has('session/openWorkspacePath')).toBe(true)
+    for (const family of ['terminal/', 'dynamicCordisRunner/', 'pluginManager/', 'workspaceFiles/', 'settings/', 'credentials/']) {
+      expect([...ALLOWED_NAMESPACES].some((ns) => family.startsWith(`${ns}/`))).toBe(false)
+    }
+  })
+
+  it('refuses a non-loopback rpc outside the allowlist', async () => {
+    const h = await startBridge({ remoteAddressOverride: '192.168.1.5' })
+    harnesses.push(h)
+    const { ws, frames } = await connect(h.url)
+    send(ws, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
+    send(ws, { t: 'rpc', id: 'r1', method: 'terminal/create', args: {} })
+    await waitFor(() => frames.some((f) => f.t === 'rpc.result' && f.id === 'r1'))
+    expect(frames.find((f) => f.t === 'rpc.result' && f.id === 'r1')).toMatchObject({ ok: false, error: { code: 'forbidden' } })
+    ws.close()
+  })
+
+  it('tracks panel presence from ui.attached frames', async () => {
+    const h = await startBridge()
+    harnesses.push(h)
+    expect(h.bridge.uiAttached()).toBe(false)
+    const { ws, frames } = await connect(h.url)
+    send(ws, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
+    send(ws, { t: 'ui.attached', attached: true })
+    await waitFor(() => h.bridge.uiAttached())
+    expect(h.bridge.uiAttached()).toBe(true)
+    send(ws, { t: 'ui.attached', attached: false })
+    await waitFor(() => !h.bridge.uiAttached())
+    expect(h.bridge.uiAttached()).toBe(false)
+    ws.close()
   })
 })
 

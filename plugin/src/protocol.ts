@@ -24,8 +24,54 @@ export const BRIDGE_PATH = '/ext/bridge'
 /** Zero-config discovery endpoint: returns `{ wsUrl }` for the extension. */
 export const BRIDGE_CONFIG_PATH = '/ext/bridge-config'
 
+/**
+ * Fixed discovery beacons. A dsh Desktop host may bind its real webserver on
+ * an ephemeral port (`--port 0`); the bridge binds the first free port in this
+ * range and answers {@link BRIDGE_CONFIG_PATH} with the real ws URL. This
+ * borrows the approach used by `natgurlain/dsh-browser-agent` (MIT).
+ *
+ * The extension already lists 43189 as a legacy probe; 43190–43198 extend it.
+ */
+export const BEACON_PORTS = [43189, 43190, 43191, 43192, 43193, 43194, 43195, 43196, 43197, 43198] as const
+
+/** Payload the config endpoint (real bridge and discovery beacon) returns. */
+export interface BridgeConfigPayload {
+  wsUrl: string
+}
+
+/** Parse one bridge-config response body. */
+export function parseBridgeConfigPayload(value: unknown): BridgeConfigPayload | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const wsUrl = (value as { wsUrl?: unknown }).wsUrl
+  return typeof wsUrl === 'string' && wsUrl.length > 0 ? { wsUrl } : undefined
+}
+
 /** Seconds a fresh socket may take to present `hello` before it is closed. */
 export const HELLO_TIMEOUT_MS = 5_000
+
+/**
+ * Wire-protocol generation. Bumped only for a change an older peer cannot
+ * ignore safely: a client that does not understand a new frame type fails to
+ * parse it, and the bridge closes the socket as `unparseable frame`.
+ *
+ * - 1: 0.4.x/0.5.x — hello/rpc/stream/tool/question/approval frames.
+ * - 2: 0.5.2 — adds the `ui.attached` client frame (panel presence).
+ *
+ * Both ends stay on one generation: the plugin ignores the frame from an older
+ * client (which never sends it), and the client only sends it after `hello.ok`
+ * names a generation that understands it.
+ */
+export const BRIDGE_PROTOCOL_VERSION = 2
+
+/** Close codes the bridge uses, so a client can tell why a socket ended. */
+export const BRIDGE_CLOSE_CODES = {
+  /** A newer authenticated connection replaced this one (do not reconnect). */
+  replaced: 4000,
+  /** No `hello` arrived inside {@link HELLO_TIMEOUT_MS}. */
+  helloTimeout: 4001,
+  /** The bearer token was missing or wrong. */
+  badToken: 4002,
+} as const
 
 /** Server-side ping cadence; the client answers `pong` to prove liveness. */
 export const PING_INTERVAL_MS = 30_000
@@ -70,6 +116,8 @@ export interface BridgeCaps {
   questions?: boolean
   /** Client advertises it can render host approval (permission) cards; the plugin only claims the approval waterfall for extension-owned sessions when set. */
   approvals?: boolean
+  /** Client advertises it understands the `ui.attached` frame (0.5.2+); absent means the bridge cannot tell whether a panel is open. */
+  panelPresence?: boolean
 }
 
 /** One Remote failure as plain wire data (RemoteError's message is non-enumerable, so it is restated explicitly). */
@@ -90,6 +138,9 @@ export interface QuestionOption {
   description?: string
 }
 
+/** Most questions one card may carry (the host never asks more in practice; this bounds a hostile frame). */
+export const MAX_QUESTIONS_PER_CARD = 50
+
 /**
  * One ask_user_question item as it crosses the bridge (the host
  * AskUserQuestionItem wire form, minus the host-internal `intent`).
@@ -107,6 +158,14 @@ export interface QuestionItem {
 export type ClientFrame =
   /** First frame, within HELLO_TIMEOUT_MS of socket open. `version` (extension version) lets the plugin detect a version mismatch; absent on pre-0.4.6 clients. */
   | { t: 'hello'; token: string; caps: BridgeCaps; version?: string }
+  /**
+   * A side panel opened (`attached: true`) or the last one closed
+   * (`attached: false`). The bridge claims a host interaction waterfall only
+   * while a panel is attached, so a closed sidebar can never leave a card that
+   * nobody can see. Sent only to a plugin that advertises
+   * {@link BridgeCaps.panelPresence}.
+   */
+  | { t: 'ui.attached'; attached: boolean }
   /** Unary Remote call: slash-joined endpoint plus the descriptor's native args object. */
   | { t: 'rpc'; id: string; method: string; args: Record<string, unknown> }
   /** Open one Remote stream (`session/follow`, `workspace/follow`); frames arrive as `stream.frame`. */
@@ -122,7 +181,7 @@ export type ClientFrame =
 /** Frames sent by the bridge plugin to the extension. */
 export type ServerFrame =
   /** Accepted after a valid `hello`. `version` (plugin version) lets the extension detect a version mismatch; absent on pre-0.4.6 servers. */
-  | { t: 'hello.ok'; caps: BridgeCaps; version?: string }
+  | { t: 'hello.ok'; caps: BridgeCaps; version?: string; protocolVersion?: number }
   /** Reply to an `rpc` frame: the RemoteResult wire form, flattened onto the frame. */
   | { t: 'rpc.result'; id: string; ok: true; value: unknown }
   | { t: 'rpc.result'; id: string; ok: false; error: RemoteWireFailure }
@@ -195,6 +254,7 @@ export function isServerFrame(frame: BridgeFrame): frame is ServerFrame {
  */
 export function isClientFrame(frame: BridgeFrame): frame is ClientFrame {
   return frame.t === 'hello'
+    || frame.t === 'ui.attached'
     || frame.t === 'rpc'
     || frame.t === 'stream.open'
     || frame.t === 'stream.close'
@@ -232,6 +292,8 @@ export function parseBridgeFrame(text: string): BridgeFrame | undefined {
         caps: frame.caps,
         ...(frame.version === undefined ? {} : { version: frame.version as string }),
       }
+    case 'ui.attached':
+      return typeof frame.attached === 'boolean' ? { t: 'ui.attached', attached: frame.attached } : undefined
     case 'rpc':
       return typeof frame.id === 'string' && typeof frame.method === 'string' && isArgs(frame.args)
         ? { t: 'rpc', id: frame.id, method: frame.method, args: frame.args }
@@ -255,9 +317,12 @@ export function parseBridgeFrame(text: string): BridgeFrame | undefined {
     case 'hello.ok':
       if (!isCaps(frame.caps)) return undefined
       if (frame.version !== undefined && typeof frame.version !== 'string') return undefined
+      if (frame.protocolVersion !== undefined
+        && (typeof frame.protocolVersion !== 'number' || !Number.isInteger(frame.protocolVersion) || frame.protocolVersion < 1)) return undefined
       return {
         t: 'hello.ok',
         caps: frame.caps,
+        ...(typeof frame.protocolVersion === 'number' ? { protocolVersion: frame.protocolVersion } : {}),
         ...(frame.version === undefined ? {} : { version: frame.version as string }),
       }
     case 'rpc.result':
@@ -299,6 +364,7 @@ export function parseBridgeFrame(text: string): BridgeFrame | undefined {
         && typeof frame.sessionId === 'string'
         && Array.isArray(frame.questions)
         && frame.questions.length > 0
+        && frame.questions.length <= MAX_QUESTIONS_PER_CARD
         && frame.questions.every(isQuestionItem)
         ? { t: 'question.requested', id: frame.id, sessionId: frame.sessionId, questions: frame.questions }
         : undefined
@@ -344,6 +410,7 @@ function isCaps(value: unknown): value is BridgeCaps {
     && typeof caps.maxInteractiveItems === 'number' && caps.maxInteractiveItems > 0
     && (caps.questions === undefined || typeof caps.questions === 'boolean')
     && (caps.approvals === undefined || typeof caps.approvals === 'boolean')
+    && (caps.panelPresence === undefined || typeof caps.panelPresence === 'boolean')
 }
 
 /** Narrow one question item; unknown extra keys (e.g. host `intent`) pass through. */

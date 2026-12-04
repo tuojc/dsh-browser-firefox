@@ -41,6 +41,10 @@ export class BridgeClient {
   private url = ''
   private token = ''
   private ackTimer: ReturnType<typeof setTimeout> | undefined
+  /** Set from hello.ok: whether the plugin understands the ui.attached frame. */
+  private panelPresenceSupported = false
+  /** Last observed panel state, re-sent after each reconnect. */
+  private panelAttached = false
 
   constructor(
     readonly sinks: BridgeSinks,
@@ -70,9 +74,21 @@ export class BridgeClient {
   stop(): void {
     this.running = false
     this.clearAckTimer()
+    this.panelPresenceSupported = false
     this.ws?.close()
     this.ws = null
     this.emitState('stopped')
+  }
+
+  /**
+   * Report whether a side panel is attached. The bridge only claims a host
+   * interaction card while a panel can actually show it, so a closed sidebar
+   * must be announced immediately. No-op on a plugin that predates 0.5.2.
+   */
+  notifyPanelPresence(attached: boolean): void {
+    this.panelAttached = attached
+    if (!this.panelPresenceSupported || !this.connected) return
+    this.send({ t: 'ui.attached', attached } satisfies ClientFrame)
   }
 
   /** Whether a frame can be sent right now. */
@@ -140,7 +156,13 @@ export class BridgeClient {
               authed = true
               this.clearAckTimer()
               resolve(true)
+              this.panelPresenceSupported = frame.caps.panelPresence === true
               this.sinks.onHelloOk(frame.caps, frame.version)
+              // Re-announce the current panel state right after auth so a
+              // reconnect with an open panel immediately owns its cards.
+              if (this.panelPresenceSupported) {
+                socket.send(JSON.stringify({ t: 'ui.attached', attached: this.panelAttached } satisfies ClientFrame))
+              }
             } else if (frame.t === 'error' || frame.t === 'rpc.result') {
               this.sinks.onFrame(frame)
             }

@@ -1162,7 +1162,7 @@ export function App(): React.JSX.Element {
           <button className="jump-bottom" onClick={jumpToBottom} aria-label="回到底部" title="回到底部"><DownIcon /></button>
         )}
       </div>
-      {(approval !== null || question !== null) && sameSessionPendingCount > 1 && (
+      {sameSessionPendingCount > 1 && (
         <div className="pending-elsewhere" role="status">
           还有 {sameSessionPendingCount - 1} 项待处理（处理完当前这项后依次显示）。
         </div>
@@ -1175,7 +1175,7 @@ export function App(): React.JSX.Element {
           onDecide={(decision) => { void decideApproval(approval, decision) }}
         />
       )}
-      {approval === null && question === null && otherSessionPending.length > 0 && (
+      {otherSessionPending.length > 0 && (
         <div className="auth-banner pending-elsewhere" role="status">
           其它会话有 {otherSessionPending.length} 项待处理（问答/审批）。
           <button className="secondary" onClick={() => selectSession(otherSessionPending[0] as string)}>前往</button>

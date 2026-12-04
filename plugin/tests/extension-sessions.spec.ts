@@ -99,16 +99,54 @@ describe('resolveInteractionOwnership', () => {
 
   it('reports the owned session id and the failing gate', () => {
     expect(resolveInteractionOwnership({
-      hasExtensionConnection: true, clientSupports: true, sessionId: 'child', sources, parentOf,
+      webAnswersInteractions: false, hasExtensionConnection: true, clientSupports: true, uiAttached: true, activeSource: 'unknown', sessionId: 'child', sources, parentOf,
     })).toEqual({ owned: true, sessionId: 'root' })
     expect(resolveInteractionOwnership({
-      hasExtensionConnection: false, clientSupports: true, sessionId: 'root', sources, parentOf,
+      webAnswersInteractions: false, hasExtensionConnection: false, clientSupports: true, uiAttached: true, activeSource: 'unknown', sessionId: 'root', sources, parentOf,
     })).toEqual({ owned: false, reason: 'no-connection' })
     expect(resolveInteractionOwnership({
-      hasExtensionConnection: true, clientSupports: false, sessionId: 'root', sources, parentOf,
+      webAnswersInteractions: false, hasExtensionConnection: true, clientSupports: false, uiAttached: true, activeSource: 'unknown', sessionId: 'root', sources, parentOf,
     })).toEqual({ owned: false, reason: 'unsupported-client' })
     expect(resolveInteractionOwnership({
-      hasExtensionConnection: true, clientSupports: true, sessionId: 'foreign', sources, parentOf,
+      webAnswersInteractions: false, hasExtensionConnection: true, clientSupports: true, uiAttached: true, activeSource: 'unknown', sessionId: 'foreign', sources, parentOf,
     })).toEqual({ owned: false, reason: 'not-owned' })
+    // A socket with no attached panel cannot show a card.
+    expect(resolveInteractionOwnership({
+      webAnswersInteractions: false, hasExtensionConnection: true, clientSupports: true, uiAttached: false, activeSource: 'unknown', sessionId: 'root', sources, parentOf,
+    })).toEqual({ owned: false, reason: 'no-panel' })
+  })
+
+  it('routes the card to whichever UI spoke last', () => {
+    // The sidebar drove the session, so its card belongs in the sidebar even
+    // though a dsh web client is live (regression: 0.5.2 handed it to web).
+    expect(resolveInteractionOwnership({
+      webAnswersInteractions: true, hasExtensionConnection: true, clientSupports: true, uiAttached: true, activeSource: 'sidebar', sessionId: 'root', sources, parentOf,
+    })).toEqual({ owned: true, sessionId: 'root' })
+    // dsh web spoke last (or never anything): web keeps the card.
+    expect(resolveInteractionOwnership({
+      webAnswersInteractions: true, hasExtensionConnection: true, clientSupports: true, uiAttached: true, activeSource: 'web', sessionId: 'root', sources, parentOf,
+    })).toEqual({ owned: false, reason: 'recently-web' })
+    expect(resolveInteractionOwnership({
+      webAnswersInteractions: true, hasExtensionConnection: true, clientSupports: true, uiAttached: true, activeSource: 'unknown', sessionId: 'root', sources, parentOf,
+    })).toEqual({ owned: false, reason: 'recently-web' })
+    // No web client at all: the sidebar keeps it whatever the activity says.
+    expect(resolveInteractionOwnership({
+      webAnswersInteractions: false, hasExtensionConnection: true, clientSupports: true, uiAttached: true, activeSource: 'web', sessionId: 'root', sources, parentOf,
+    })).toEqual({ owned: true, sessionId: 'root' })
+  })
+
+  it('answers the extension-only gates before blaming the web client', () => {
+    // A missing socket is reported as such even when dsh web is live too.
+    expect(resolveInteractionOwnership({
+      webAnswersInteractions: true, hasExtensionConnection: false, clientSupports: true, uiAttached: true, activeSource: 'sidebar', sessionId: 'root', sources, parentOf,
+    })).toEqual({ owned: false, reason: 'no-connection' })
+    expect(resolveInteractionOwnership({
+      webAnswersInteractions: true, hasExtensionConnection: true, clientSupports: false, uiAttached: true, activeSource: 'sidebar', sessionId: 'root', sources, parentOf,
+    })).toEqual({ owned: false, reason: 'unsupported-client' })
+    // Presence outranks activity: a sidebar that spoke last but has no panel
+    // open cannot show the card.
+    expect(resolveInteractionOwnership({
+      webAnswersInteractions: true, hasExtensionConnection: true, clientSupports: true, uiAttached: false, activeSource: 'sidebar', sessionId: 'root', sources, parentOf,
+    })).toEqual({ owned: false, reason: 'no-panel' })
   })
 })

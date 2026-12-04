@@ -1,7 +1,7 @@
 {
   "name": "dsh-browser-firefox",
   "description": "Firefox browser control for DeepSeek Harness: token-authenticated WebSocket bridge + browser_* tools (native-image screenshots) driving the user's own Firefox via the companion AMO extension, with sidebar ask_user_question answering",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "author": "tuojc",
   "license": "MIT",
   "repository": {
@@ -37,14 +37,16 @@
     },
     "./cordis.patch.yml": "./cordis.patch.yml",
     "./src/*": "./src/*",
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg"
   },
   "files": [
     "lib/index.js",
     "lib/protocol.js",
     "lib/types/**/*.d.ts",
     "cordis.patch.yml",
-    "src"
+    "src",
+    "icon.svg"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0-alpha.1",
@@ -90,5 +92,6 @@
     "tsdown": "0.22.2",
     "typescript": "^6.0.3",
     "vitest": "^4.1.8"
-  }
+  },
+  "icon": "./icon.svg"
 }

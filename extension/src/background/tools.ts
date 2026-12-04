@@ -185,6 +185,12 @@ export async function dispatchToolCall(
   let tab: chrome.tabs.Tab | undefined
   if (tabId !== undefined) {
     tab = await browser.tabs.get(tabId).catch(() => undefined)
+    if (tab === undefined) {
+      // The working tab was closed. Element indices belong to that tab's
+      // content-script instance and are meaningless in another tab, so a
+      // silent fallback to the active tab could act on the WRONG page.
+      return { ok: false, error: { code: 'no-active-tab', message: '工作标签页已关闭，请重新 browser_snapshot 获取新的元素编号' } }
+    }
   }
   if (tab === undefined) {
     tab = (await browser.tabs.query({ active: true, lastFocusedWindow: true }))[0]

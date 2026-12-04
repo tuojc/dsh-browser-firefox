@@ -170,8 +170,8 @@ function autoDelta(ctx: ActionContext): string {
   }
 }
 
-/** Invalidate delta state after navigation (new document). */
-function resetDeltaState(): void {
+/** Invalidate delta state after navigation (new document) or bfcache restore. */
+export function resetDeltaState(): void {
   lastSnapshot = null
   lastSnapshotBudget = null
 }

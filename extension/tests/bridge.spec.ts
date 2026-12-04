@@ -101,4 +101,40 @@ describe('BridgeClient hello version', () => {
     expect(helloOk!.version).toBe('0.4.5')
     client.stop()
   })
+
+  it('announces panel presence only when the plugin advertises it, and re-sends after hello.ok', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    vi.stubGlobal('browser', { runtime: { getManifest: () => ({ version: '0.5.2' }) } })
+    const sent: string[] = []
+    const client = new BridgeClient({
+      onStateChange: () => {},
+      onFrame: () => {},
+      onHelloOk: () => {},
+    }, async () => true)
+
+    client.start('ws://127.0.0.1:3080/ext/bridge', 'tok')
+    await vi.advanceTimersByTimeAsync(0)
+    const socket = FakeWebSocket.instances[0]!
+    vi.spyOn(socket, 'send').mockImplementation(((data: unknown) => { sent.push(String(data)) }) as () => void)
+    socket.readyState = FakeWebSocket.OPEN
+    socket.dispatchEvent(new Event('open'))
+    await vi.advanceTimersByTimeAsync(0)
+
+    // Before hello.ok the plugin does not support the frame.
+    client.notifyPanelPresence(true)
+    expect(sent.some((s) => s.includes('ui.attached'))).toBe(false)
+
+    socket.dispatchEvent(new MessageEvent('message', {
+      data: JSON.stringify({ t: 'hello.ok', caps: { snapshotMaxChars: 12000, maxInteractiveItems: 60, panelPresence: true }, protocolVersion: 2 }),
+    }))
+    await vi.advanceTimersByTimeAsync(0)
+    // hello.ok re-sends the last known state (true from above).
+    expect(sent.filter((s) => s.includes('ui.attached')).length).toBe(1)
+    expect(JSON.parse(sent.find((s) => s.includes('ui.attached'))!)).toEqual({ t: 'ui.attached', attached: true })
+
+    client.notifyPanelPresence(false)
+    expect(JSON.parse(sent.at(-1)!)).toEqual({ t: 'ui.attached', attached: false })
+    client.stop()
+  })
 })

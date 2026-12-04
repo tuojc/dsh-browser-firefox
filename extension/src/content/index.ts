@@ -9,7 +9,7 @@
  * @module
  */
 
-import { runAction, ActionError } from './actions.ts'
+import { runAction, ActionError, resetDeltaState } from './actions.ts'
 import { ElementIds } from './ids.ts'
 import type { SnapshotBudget } from './snapshot.ts'
 
@@ -21,6 +21,12 @@ const ids = new ElementIds()
 /** 页面卸载后，响应端口已断开，不再 sendResponse（避免 Firefox 的 postMessage on disconnected port）。 */
 let pageUnloading = false
 window.addEventListener('pagehide', () => { pageUnloading = true })
+// bfcache 恢复：同一个 document 会被重新激活，pagehide 的闩锁必须复位，
+// 否则后续所有工具调用都静默丢失响应（content script 仍收消息却不回包）。
+window.addEventListener('pageshow', () => {
+  pageUnloading = false
+  resetDeltaState()
+})
 
 /** 安全发送响应：页面卸载或端口断开时静默跳过。 */
 function safeSend(sendResponse: (response: ToolResult) => void, response: ToolResult): void {

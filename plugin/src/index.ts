@@ -43,9 +43,10 @@ import { withSessionDeferral } from './session-deferral.ts'
 import { withSessionWorkspace, type RpcDispatch } from './session-workspace.ts'
 import { resolveToken } from './token.ts'
 import { createGatewayPeer } from './gateway-peer.ts'
-import { ExtensionSessionRegistry, FollowedSessions, resolveInteractionOwnership, type DelegateReason } from './extension-sessions.ts'
+import { ExtensionSessionRegistry, FollowedSessions, SessionActivity, resolveInteractionOwnership, type DelegateReason } from './extension-sessions.ts'
 import { asQuestionAnswerArgs, QuestionBridge } from './questions.ts'
 import { ApprovalBridge, asApprovalDecisionArgs } from './approvals.ts'
+import { startDiscoveryBeacon } from './discovery-beacon.ts'
 
 /** Cordis plugin name used by loader diagnostics. */
 export const name = 'bridge-browser'
@@ -68,6 +69,20 @@ const DEFAULT_SESSION_WORKSPACE_PATH = dshHomePath('browser-sessions')
 /** Default: sessions materialize only on the first message (open-and-close leaves no trace). */
 const DEFAULT_DEFER_SESSION_CREATE = true
 
+/**
+ * Default: a live dsh web client owns host interactions. The bridge claims a
+ * waterfall only when nothing else can answer it — otherwise the user would
+ * answer in the sidebar while the conversation they are watching stays silent.
+ */
+const DEFAULT_PREFER_WEB_ANSWERER = true
+
+/**
+ * Default budget for one pushed card (ms). An unanswered card would otherwise
+ * hold the agent turn open forever, because a connected-but-unattended bridge
+ * looks exactly like a user who is thinking.
+ */
+const DEFAULT_ANSWER_TIMEOUT_MS = 10 * 60_000
+
 /** Plugin config: deployment-varying tunables only; the wire contract stays fixed. */
 export interface Config {
   /** Fixed bearer token. When absent, a token is generated on first boot and persisted under the dsh home (0600). */
@@ -82,6 +97,12 @@ export interface Config {
   sessionWorkspacePath?: string
   /** Defer real session creation until the first prompt. Defaults to true. */
   deferSessionCreate?: boolean
+  /** Prefer the dsh web client as the interaction answerer. Defaults to true. */
+  preferWebAnswerer?: boolean
+  /** How long one pushed question/approval may wait for an answer before it settles; 0 disables. Defaults to 600000. */
+  answerTimeoutMs?: number
+  /** Bind a fixed-port discovery beacon so an ephemeral-port host is still findable. Defaults to true. */
+  discoveryBeacon?: boolean
 }
 
 export const Config: z<Config> = z.object({
@@ -91,6 +112,9 @@ export const Config: z<Config> = z.object({
   maxInteractiveItems: z.number().step(1).min(1).default(DEFAULT_MAX_INTERACTIVE_ITEMS),
   sessionWorkspacePath: z.string().default(DEFAULT_SESSION_WORKSPACE_PATH),
   deferSessionCreate: z.boolean().default(DEFAULT_DEFER_SESSION_CREATE),
+  preferWebAnswerer: z.boolean().default(DEFAULT_PREFER_WEB_ANSWERER),
+  answerTimeoutMs: z.number().step(1).min(0).default(DEFAULT_ANSWER_TIMEOUT_MS),
+  discoveryBeacon: z.boolean().default(true),
 })
 
 /** The shape after schemastery applies its defaults to every field. */
@@ -108,6 +132,17 @@ function sessionIdOf(value: unknown): string | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
   const sessionId = (value as Record<string, unknown>).sessionId
   return typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : undefined
+}
+
+/**
+ * Extract the client-minted prompt identity from an rpc args/result object.
+ * The host echoes it onto the durable `user/message` as `source.rpcId`, which
+ * is how this plugin later tells a sidebar prompt from a dsh web one.
+ */
+function requestIdOf(value: unknown): string | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const requestId = (value as Record<string, unknown>).requestId
+  return typeof requestId === 'string' && requestId.length > 0 ? requestId : undefined
 }
 
 /**
@@ -139,10 +174,16 @@ export function resolveConfig(config: Config): ResolvedConfig {
     maxInteractiveItems: config.maxInteractiveItems ?? DEFAULT_MAX_INTERACTIVE_ITEMS,
     sessionWorkspacePath: config.sessionWorkspacePath ?? DEFAULT_SESSION_WORKSPACE_PATH,
     deferSessionCreate: config.deferSessionCreate ?? DEFAULT_DEFER_SESSION_CREATE,
+    preferWebAnswerer: config.preferWebAnswerer ?? DEFAULT_PREFER_WEB_ANSWERER,
+    answerTimeoutMs: config.answerTimeoutMs ?? DEFAULT_ANSWER_TIMEOUT_MS,
+    discoveryBeacon: config.discoveryBeacon ?? true,
   }
   assertPositiveInteger('toolTimeoutMs', resolved.toolTimeoutMs)
   assertPositiveInteger('snapshotMaxChars', resolved.snapshotMaxChars)
   assertPositiveInteger('maxInteractiveItems', resolved.maxInteractiveItems)
+  if (!Number.isInteger(resolved.answerTimeoutMs) || resolved.answerTimeoutMs < 0) {
+    throw new Error('bridge-browser: answerTimeoutMs must be a non-negative integer')
+  }
   return resolved
 }
 
@@ -195,6 +236,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const extensionSessions = new ExtensionSessionRegistry()
   const followedSessions = new FollowedSessions()
   const ownershipSources = { driven: extensionSessions, followed: followedSessions }
+  // Which UI spoke last, per session. The routing rule for pushed cards: the
+  // card follows the UI the user is actually driving (see SessionActivity).
+  const activity = new SessionActivity()
+  // A session that left the store can no longer ask, so it must stop counting
+  // as extension-owned; the lookup stays lazy for the same reason as parentOf.
+  extensionSessions.watchStore((sessionId) => ctx.get('sessions')?.get(sessionId as SessionId) !== undefined)
   // Subagent child sessions inherit their parent's ownership: a question asked
   // by a delegated agent belongs in the conversation the user is watching.
   // The Session store is read lazily on every hop: capturing it once at mount
@@ -208,6 +255,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const tracksOwnership = method === 'session/create' || method === 'session/prompt'
     const dispatched = tracksOwnership ? sessionIdOf(args.request) : undefined
     if (dispatched !== undefined) extensionSessions.note(dispatched)
+    // A prompt through the bridge means the SIDEBAR is the UI being driven, so
+    // the session's cards belong there until another UI speaks. The requestId is
+    // recorded too: the durable user/message echoes it, which lets the
+    // session/event listener below attribute later messages back to this path.
+    if (method === 'session/prompt') activity.noteSidebarPrompt(dispatched, requestIdOf(args.request))
     const result = await dispatchRpc(method, args, signal)
     if (!result.ok) {
       // Only a lookup failure disproves the optimistic note (the session does
@@ -234,13 +286,47 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const questions = new QuestionBridge({
     // Late-bound through the closure: server is constructed right below.
     push: (frame) => { server.push(frame) },
+    // A timed ask must hold the host's foreground wait while the sidebar owns
+    // the card, or the host's own countdown withdraws it mid-typing. The claim
+    // is a `userQuestions/attachWait` stream that lives exactly as long as the
+    // card; the frames it yields are irrelevant, holding it is the point.
+    attachWait: (agentId, callId, signal) => {
+      let released = false
+      const pump = (async () => {
+        const stream = await ctx.typertGateway.stream({
+          namespace: 'userQuestions',
+          method: 'attachWait',
+          args: { agentId, callId },
+          signal,
+          peer,
+        })
+        for await (const _frame of stream) {
+          // Frames only carry the remaining duration; holding the stream open
+          // is what pauses the host countdown.
+          if (signal.aborted) break
+        }
+      })()
+      // An escaping rejection would reach the host's fail-loud handler; the
+      // claim is best-effort, so absorb it here.
+      void pump.catch(() => undefined)
+      return () => {
+        if (released) return
+        released = true
+        void pump.catch(() => undefined)
+      }
+    },
+    answerTimeoutMs: resolved.answerTimeoutMs,
   })
   const approvals = new ApprovalBridge({
     push: (frame) => { server.push(frame) },
+    answerTimeoutMs: resolved.answerTimeoutMs,
   })
   const server = new BridgeServer({
     token: tokenRes.token,
     dispatchRpc: notingDispatchRpc,
+    // The panel-presence frame is a protocol addition; a peer that predates it
+    // would close the socket on an unknown frame type.
+    panelPresence: true,
     openStream: (method, args, signal) => {
       const slash = method.indexOf('/')
       const namespace = slash === -1 ? method : method.slice(0, slash)
@@ -263,6 +349,12 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       questions.delegateAll()
       approvals.delegateAll()
     },
+    onConnectionReplaced: () => {
+      // Keep pending cards alive across a transient reconnect: re-push them to
+      // the newly promoted panel instead of stranding the host turn.
+      questions.replay()
+      approvals.replay()
+    },
     onFollowChanged: (sessionId, open) => {
       if (open) followedSessions.open(sessionId)
       else followedSessions.close(sessionId)
@@ -275,6 +367,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     caps: {
       snapshotMaxChars: resolved.snapshotMaxChars,
       maxInteractiveItems: resolved.maxInteractiveItems,
+      panelPresence: true,
     },
   })
 
@@ -292,11 +385,29 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (reason === 'unsupported-client') ctx.logger.info(line)
     else ctx.logger.debug(line)
   }
+
+  // Observe the other UI's prompts. A prompt typed in dsh web never crosses the
+  // bridge, so it surfaces only as a durable `user/message`; anything whose
+  // source.rpcId was NOT minted by the bridge came from another UI. That makes
+  // "who spoke last" observable without any host focus signal.
+  ctx.effect(() => ctx.on('session/event', (session, event) => {
+    if (event.type !== 'user/message') return
+    const source = (event.data as { source?: { kind?: string; rpcId?: unknown } }).source
+    // Only a real user submission counts; runtime context injections
+    // (`plugin`/`developer` sources) say nothing about where the user is looking.
+    if (source?.kind !== 'user') return
+    if (activity.isSidebarRequest(typeof source.rpcId === 'string' ? source.rpcId : undefined)) return
+    activity.noteWebPrompt(session.id)
+  }, { global: true }), 'bridge-browser: track last-active UI')
+
   ctx.effect(() => {
     const disposeListener = ctx.on('user-questions/request', (request, next) => {
       const ownership = resolveInteractionOwnership({
+        webAnswersInteractions: resolved.preferWebAnswerer && ctx.typertGateway.hasLiveClient(),
         hasExtensionConnection: server.hasConnection(),
         clientSupports: server.clientSupportsQuestions(),
+        uiAttached: server.uiAttached(),
+        activeSource: activity.sourceOf(request.agent?.id),
         sessionId: request.agent?.id,
         sources: ownershipSources,
         parentOf,
@@ -305,7 +416,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         logDelegation('user-questions', request.agent?.id, ownership.reason)
         return next()
       }
-      return questions.ask(ownership.sessionId, request.questions, next, request.signal)
+      return questions.ask(
+        ownership.sessionId,
+        request.questions,
+        next,
+        request.signal,
+        {
+          agentId: request.agent?.id,
+          ...(request.wait === undefined ? {} : { wait: request.wait }),
+        },
+      )
     }, { prepend: true })
     return () => {
       disposeListener()
@@ -318,8 +438,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   ctx.effect(() => {
     const disposeListener = ctx.on('approval/request', (request, next) => {
       const ownership = resolveInteractionOwnership({
+        webAnswersInteractions: resolved.preferWebAnswerer && ctx.typertGateway.hasLiveClient(),
         hasExtensionConnection: server.hasConnection(),
         clientSupports: server.clientSupportsApprovals(),
+        uiAttached: server.uiAttached(),
+        activeSource: activity.sourceOf(request.agent?.id),
         sessionId: request.agent?.id,
         sources: ownershipSources,
         parentOf,
@@ -352,7 +475,10 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // token inside `hello`, so its two paths must bypass the web app's route/auth
   // fence and stay reachable from a `moz-extension://` origin. The allow is
   // scoped to exactly these paths; every other route keeps the host policy.
-  ctx.effect(() => ctx.on('webserver/authorize', (request) => {
+  ctx.effect(() => ctx.on('webserver/authorize', (request, policy) => {
+    // Never override an explicit deny from another listener: our allow is
+    // scoped to the bridge's own paths, not a blanket override.
+    if (policy === 'deny') return undefined
     const path = request.url.pathname
     return path === BRIDGE_PATH || path === BRIDGE_CONFIG_PATH
       ? { kind: 'allow' as const }
@@ -392,6 +518,21 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     },
   }
   ctx.effect(() => ctx.webServer.register(configRoute), 'bridge-browser: /ext/bridge-config route')
+
+  // Discovery beacon: a Desktop host on an ephemeral port still advertises a
+  // stable address (borrowed from natgurlain/dsh-browser-agent, MIT).
+  if (resolved.discoveryBeacon) {
+    ctx.effect(async () => {
+      const beacon = await startDiscoveryBeacon(
+        () => ctx.webServer.port,
+        undefined,
+        message => { ctx.logger.warn(message) },
+      )
+      if (beacon === undefined) return () => {}
+      ctx.logger.info(`browser bridge: discovery beacon listening on ${beacon.port}`)
+      return () => { void beacon.close() }
+    }, 'bridge-browser: discovery beacon')
+  }
 
   ctx.effect(() => {
     const disposers = registerBrowserTools(ctx, server, {

@@ -18,6 +18,27 @@ describe('isSensitiveField', () => {
     expect(isSensitiveField(credit)).toBe(true)
   })
 
+  it('flags current/new password and one-time-code autocomplete fields', () => {
+    for (const ac of ['current-password', 'new-password', 'one-time-code']) {
+      const input = document.createElement('input')
+      input.setAttribute('autocomplete', ac)
+      expect(isSensitiveField(input)).toBe(true)
+    }
+  })
+
+  it('flags fields whose <label> text names a secret', () => {
+    const wrapper = document.createElement('div')
+    const label = document.createElement('label')
+    label.textContent = '支付密码'
+    const input = document.createElement('input')
+    input.id = 'f2'
+    label.appendChild(input)
+    wrapper.appendChild(label)
+    document.body.appendChild(wrapper)
+    expect(isSensitiveField(input)).toBe(true)
+    wrapper.remove()
+  })
+
   it('flags fields named like secrets', () => {
     for (const id of ['password', 'cardNumber', 'cvv2', 'credit_card', 'token_secret']) {
       const input = document.createElement('input')

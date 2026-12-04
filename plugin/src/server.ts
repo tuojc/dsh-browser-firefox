@@ -21,12 +21,14 @@
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
+import { isIP } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { WebSocket, WebSocketServer } from 'ws'
 import { followedSessionOf } from './session-follow.ts'
 import {
   HELLO_TIMEOUT_MS,
   PING_INTERVAL_MS,
+  BRIDGE_PROTOCOL_VERSION,
   parseBridgeFrame,
   type BridgeFrame,
   type BridgeCaps,
@@ -38,29 +40,39 @@ import {
 import { verifyToken } from './token.ts'
 
 /**
- * Gateway endpoints the bridge pins to loopback (the rc line's
- * PRIVILEGED_METHODS, restated against the alpha Remote endpoint names:
- * settings/credentials mutation and host-desktop/filesystem actions). The
- * bridge rejects these for non-loopback remotes even with a valid token.
- * Exported so tests can tripwire the list against accidental shrinkage —
- * when the host line adds new privileged endpoints, extend this set in the
- * same commit.
+ * Remote namespaces the extension is actually allowed to reach when it is NOT
+ * a loopback client. The bridge speaks to the host as the `owner` principal
+ * (`principal: { kind: 'owner' }`), and the host's gateway skips
+ * `remoteAccess.decide` for owners — so this allowlist is the only gate.
+ *
+ * Default-deny by namespace means a newly added host endpoint (terminal/*,
+ * dynamicCordisRunner/*, pluginManager/*, workspaceFiles/*, ...) is refused
+ * automatically instead of silently widening the bridge's authority. Adding a
+ * namespace here is a security decision; keep it to what the extension calls.
+ *
+ * Exported so tests can tripwire it against accidental widening.
  */
-export const PRIVILEGED_METHODS = new Set([
-  'settings/describe',
-  'settings/openSettingsDocument',
-  'settings/openAgentPresetDirectory',
-  'settings/update',
-  'settings/replace',
-  'settings/mutate',
-  'credentials/describe',
-  'credentials/set',
-  'credentials/unset',
-  'directoryPicker/pick',
-  'directoryPicker/createDirectory',
-  'directoryPicker/list',
+export const ALLOWED_NAMESPACES = new Set([
+  'session',
+  'workspace',
+  'userQuestions',
+])
+
+/**
+ * Individual methods refused even inside an allowed namespace: opening a
+ * host workspace path can reveal arbitrary directories to the browser.
+ */
+export const DENIED_METHODS = new Set([
   'session/openWorkspacePath',
 ])
+
+/**
+ * Kept as a named export for backwards compatibility with earlier tests that
+ * tripwired the old blacklist. Non-loopback clients are now gated by
+ * {@link ALLOWED_NAMESPACES}; this set only names the explicitly denied
+ * methods (a caller must not treat membership here as permission).
+ */
+export const PRIVILEGED_METHODS = new Set(DENIED_METHODS)
 
 /** Session mutations whose WebSocket arrival order is behaviorally significant. */
 const ORDERED_SESSION_METHODS = new Set([
@@ -132,7 +144,24 @@ function orderedSessionId(frame: Extract<ClientFrame, { t: 'rpc' }>): string | u
 
 /** Loopback IPv4/IPv6 literals (IPv4-mapped included). Exported for tests and reuse. */
 export function isLoopbackAddress(address: string | undefined): boolean {
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+  if (address === undefined) return false
+  // Strip a surrounding IPv6 zone index (`%lo0`) before parsing.
+  const value = address.split('%')[0] ?? address
+  if (isIP(value) === 4) return value.startsWith('127.')
+  if (isIP(value) === 6) {
+    const normalized = value.toLowerCase()
+    if (normalized === '::1' || normalized === '0:0:0:0:0:0:0:1') return true
+    // IPv4-mapped ::ffff:127.0.0.2, ::ffff:7f00:2, etc.
+    const mapped = /^::ffff:(\d+):(\d+)$/.exec(normalized)
+    if (mapped !== null) {
+      const hi = Number.parseInt(mapped[1] ?? '', 16)
+      const lo = Number.parseInt(mapped[2] ?? '', 16)
+      return hi === 0x7f00 && lo >= 0 && lo <= 0xff
+    }
+    const dotted = /^::ffff:(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(normalized)
+    if (dotted !== null) return (dotted[1] ?? '') === '127'
+  }
+  return false
 }
 
 /** Error thrown by requestTool; the tool registry turns it into an isError result. */
@@ -166,6 +195,8 @@ export interface BridgeServerDeps {
   version?: string | undefined
   /** An authenticated client arrived with a version different from ours. */
   onVersionMismatch?: (clientVersion: string) => void
+  /** Whether this server should accept the `ui.attached` panel-presence frame. 0.5.2+: true. */
+  panelPresence?: boolean
   /**
    * Plugin-local endpoint `bridge/questionAnswer`: settle one pending
    * ask_user_question the bridge pushed to this extension. Answered as the
@@ -186,6 +217,12 @@ export interface BridgeServerDeps {
   onFollowChanged?: (sessionId: string, open: boolean) => void
   /** The active connection was replaced or closed (settle pushed questions). */
   onConnectionLost?: () => void
+  /**
+   * A new authenticated connection replaced the old one and is about to be
+   * promoted. Pending interaction cards should be re-pushed to the new panel
+   * rather than delegated away.
+   */
+  onConnectionReplaced?: () => void
   /**
    * Test seam: force the remote address seen by the privilege gate. The
    * sandbox cannot bind arbitrary loopback literals, so the non-loopback
@@ -226,6 +263,8 @@ interface ReadyConnection {
   remoteAddress: string | undefined
   /** Capabilities the client presented in `hello` (feature advertisements). */
   clientCaps: BridgeCaps
+  /** Whether at least one side panel is attached (0.5.2+ frame). */
+  uiAttached: boolean
   abort: AbortController
   ping: NodeJS.Timeout
   /** Last protocol pong timestamp (ms); refreshed by the client's answer to each ping. */
@@ -281,6 +320,13 @@ export class BridgeServer {
    * @param head - bytes already read after the upgrade headers.
    */
   handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void {
+    if (this.closed) {
+      // The upgrade route can outlive the server's close effect during HMR;
+      // ws.handleUpgrade on a closed acceptor silently does nothing, leaving
+      // the raw socket half-open. Destroy it explicitly.
+      socket.destroy()
+      return
+    }
     const remote = this.deps.remoteAddressOverride ?? req.socket.remoteAddress
     const origin = req.headers.origin
     this.wss.handleUpgrade(req, socket, head, (ws) => { this.attach(ws, remote, origin) })
@@ -389,6 +435,11 @@ export class BridgeServer {
     return this.current !== null
   }
 
+  /** @returns whether a side panel is attached to the connected extension. */
+  uiAttached(): boolean {
+    return this.current?.uiAttached === true
+  }
+
   /** @returns whether the connected extension advertised question-card support. */
   clientSupportsQuestions(): boolean {
     return this.current?.clientCaps.questions === true
@@ -463,14 +514,16 @@ export class BridgeServer {
 
   /** Promote an authenticated socket to the single active slot. */
   private promote(ws: WebSocket, remoteAddress: string | undefined, clientCaps: BridgeCaps, clientVersion?: string): void {
-    this.replaceConnection()
+    // A replacement keeps pending interaction cards alive; they are re-pushed
+    // to the new panel just after the new connection owns the active slot.
+    this.replaceConnection(true)
     if (clientVersion !== undefined && this.deps.version !== undefined && clientVersion !== this.deps.version) {
       this.deps.onVersionMismatch?.(clientVersion)
     }
     const abort = new AbortController()
     const intervalMs = this.deps.pingIntervalMs ?? PING_INTERVAL_MS
     const allowed = this.deps.missedPongsAllowed ?? DEFAULT_MISSED_PONGS_ALLOWED
-    const conn: ReadyConnection = { ws, remoteAddress, clientCaps, abort, ping: undefined as unknown as NodeJS.Timeout, lastPong: Date.now(), streams: new Map() }
+    const conn: ReadyConnection = { ws, remoteAddress, clientCaps, uiAttached: false, abort, ping: undefined as unknown as NodeJS.Timeout, lastPong: Date.now(), streams: new Map() }
     const ping = setInterval(() => {
       // Zombie guard: a client whose event loop is wedged keeps the TCP
       // socket open but never answers pings; terminate it so a healthy
@@ -486,8 +539,13 @@ export class BridgeServer {
     sendFrame(ws, {
       t: 'hello.ok',
       caps: this.deps.caps,
+      protocolVersion: BRIDGE_PROTOCOL_VERSION,
       ...(this.deps.version === undefined ? {} : { version: this.deps.version }),
     })
+    // Re-push any cards pending on the replaced connection. This runs AFTER
+    // hello.ok so the client has entered its authenticated frame state and
+    // will actually route the pushed frames.
+    this.deps.onConnectionReplaced?.()
     ws.once('close', () => {
       clearInterval(ping)
       abort.abort()
@@ -499,6 +557,13 @@ export class BridgeServer {
       case 'rpc':
         this.routeRpc(frame)
         break
+      case 'ui.attached': {
+        // A 0.5.2-only frame; a pre-0.5.2 server never sees it because the
+        // client only sends it after hello.ok advertises panelPresence.
+        const conn = this.current
+        if (conn !== null) conn.uiAttached = frame.attached
+        break
+      }
       case 'stream.open':
         this.openStream(frame)
         break
@@ -553,10 +618,20 @@ export class BridgeServer {
     void task.then(clear, clear)
   }
 
-  /** Whether the connection owning this frame may call the endpoint at all. */
+  /**
+   * Whether the connection owning this frame may call the endpoint at all.
+   * Loopback clients keep the historical full authority (the extension runs
+   * on the user's own machine); non-loopback clients are confined to the
+   * extension's actual method surface by a default-deny namespace allowlist.
+   */
   private forbidden(method: string): boolean {
     const conn = this.current
-    return conn !== null && PRIVILEGED_METHODS.has(method) && !isLoopbackAddress(conn.remoteAddress)
+    if (conn === null) return false
+    if (isLoopbackAddress(conn.remoteAddress)) return false
+    const slash = method.indexOf('/')
+    const namespace = slash === -1 ? method : method.slice(0, slash)
+    if (!ALLOWED_NAMESPACES.has(namespace)) return true
+    return DENIED_METHODS.has(method)
   }
 
   private async handleRpc(frame: Extract<ClientFrame, { t: 'rpc' }>): Promise<void> {
@@ -603,7 +678,8 @@ export class BridgeServer {
     this.closeStream(frame.id)
     const ws = conn.ws
     const abort = new AbortController()
-    conn.abort.signal.addEventListener('abort', () => { abort.abort() }, { once: true })
+    const onConnAbort = (): void => { abort.abort() }
+    conn.abort.signal.addEventListener('abort', onConnAbort, { once: true })
     // A session/follow stream means the sidebar is displaying this session:
     // report the lifetime so interaction ownership can follow the visible
     // conversation (released in the pump's finally below).
@@ -641,6 +717,10 @@ export class BridgeServer {
         // Withdraw the subscription explicitly: for-await's implicit return()
         // never runs when we broke out of the raw-iterator loop above, and a
         // gateway iterator left open keeps the follow registration alive.
+        // Also detach the connection-abort listener: a follow stream normally
+        // ends on its own (panel switched sessions), so `once` would otherwise
+        // leave one closure per follow on the long-lived connection signal.
+        conn.abort.signal.removeEventListener('abort', onConnAbort)
         if (iterator !== undefined) {
           try { await iterator.return?.() } catch { /* teardown best effort */ }
         }
@@ -697,13 +777,24 @@ export class BridgeServer {
     else pending.reject(new BridgeToolError(payloadCode(payload), payloadMessage(payload)))
   }
 
-  /** Close the current connection (if any) and settle its in-flight calls and streams. */
-  private replaceConnection(): void {
+  /**
+   * Close the current connection (if any) and settle its in-flight calls and
+   * streams.
+   *
+   * @param replaced - true when a NEW authenticated connection is about to
+   *   take the slot. In that case pending interaction cards are kept alive and
+   *   asked to re-push themselves; only a final loss delegates them away.
+   */
+  private replaceConnection(replaced = false): void {
     const conn = this.current
     if (conn === null) return
     this.current = null
     clearInterval(conn.ping)
     conn.abort.abort()
+    // Queued per-session rpcs belong to the old connection generation: once
+    // it runs, handleRpc() would reply on the NEW socket with an id that new
+    // client never minted, and the prompt's cancellation no longer applies.
+    this.orderedSessionRpcs.clear()
     for (const stream of conn.streams.values()) stream.abort.abort()
     conn.streams.clear()
     if (conn.ws.readyState === WebSocket.OPEN || conn.ws.readyState === WebSocket.CONNECTING) {
@@ -714,9 +805,10 @@ export class BridgeServer {
       this.pendingTools.delete(id)
       pending.reject(new BridgeToolError('bridge-closed', 'the extension connection was replaced'))
     }
-    // Questions pushed to the old connection can never be answered now; the
-    // owner delegates their waterfalls to the next answerer.
-    this.deps.onConnectionLost?.()
+    // The onConnectionLost hook is only for a FINAL loss. A socket replacement
+    // is handled by promote(), which re-pushes pending cards to the new panel
+    // once the new connection owns the active slot.
+    if (!replaced) this.deps.onConnectionLost?.()
   }
 }
 

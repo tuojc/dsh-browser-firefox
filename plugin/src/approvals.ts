@@ -8,6 +8,9 @@
  *  - the host aborts `request.signal` (turn cancelled, session disposed) →
  *    the extension is sent `approval.resolved` and the waterfall resolves
  *    with `'cancelled'` (the host vocabulary has no rejection channel here);
+ *  - nobody decides inside {@link answerTimeoutMs} → the extension is sent
+ *    `approval.resolved` and the waterfall resolves `'cancelled'`, the
+ *    fail-closed outcome for an abandoned card;
  *  - the bridge connection drops ({@link delegateAll}) → the waterfall is
  *    delegated to `next()` so another answerer (dsh web) can still decide;
  *  - plugin unload ({@link dispose}) → `'unavailable'`, the fail-closed
@@ -49,6 +52,12 @@ type PendingOutcome =
   | { kind: 'decide'; outcome: ApprovalOutcome }
   | { kind: 'delegate' }
 
+/** Domain state kept for one pending card so a replacement socket can re-push it. */
+interface ApprovalPayload {
+  sessionId: string
+  prompt: ApprovalPrompt
+}
+
 /** Parse the extension's `bridge/approvalDecision` rpc args (ids + closed decision). */
 export function asApprovalDecisionArgs(value: unknown): ApprovalDecisionArgs | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
@@ -61,11 +70,13 @@ export function asApprovalDecisionArgs(value: unknown): ApprovalDecisionArgs | u
 
 /** Owns the host approval waterfall for extension-driven sessions. */
 export class ApprovalBridge {
-  private readonly waterfalls = new PendingWaterfalls<PendingOutcome>()
+  private readonly waterfalls = new PendingWaterfalls<PendingOutcome, ApprovalPayload>()
 
   constructor(private readonly deps: {
     /** Push one server frame to the connected extension (must tolerate a dead socket). */
     push: (frame: ServerFrame) => void
+    /** How long a card may sit undecided before it settles as cancelled; 0/undefined disables the budget. */
+    answerTimeoutMs?: number
   }) {}
 
   /**
@@ -87,14 +98,28 @@ export class ApprovalBridge {
     if (signal?.aborted) return Promise.resolve<ApprovalOutcome>('cancelled')
     const approvalId = randomUUID()
     return new Promise<ApprovalOutcome>((resolve, reject) => {
+      let timer: NodeJS.Timeout | undefined
       this.waterfalls.register({
         id: approvalId,
         sessionId: routingSessionId,
         signal,
-        payload: undefined,
+        payload: { sessionId: routingSessionId, prompt },
         complete: (outcome) => {
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
+          }
           if (outcome.kind === 'decide') resolve(outcome.outcome)
-          else next().then(resolve, reject)
+          // `next()` may throw synchronously; keep that inside the rejection
+          // instead of letting it escape a socket close listener.
+          else Promise.resolve().then(next).then(resolve, reject)
+        },
+        fail: (error) => {
+          if (timer !== undefined) {
+            clearTimeout(timer)
+            timer = undefined
+          }
+          reject(error instanceof Error ? error : new Error(String(error)))
         },
         onAbort: () => {
           // Withdraw the card before settling so a late click can never be
@@ -103,6 +128,17 @@ export class ApprovalBridge {
           this.waterfalls.settle(approvalId, { kind: 'decide', outcome: 'cancelled' })
         },
       })
+      const budget = this.deps.answerTimeoutMs
+      if (budget !== undefined && budget > 0) {
+        timer = setTimeout(() => {
+          // An abandoned approval fails closed: 'cancelled' is the host's own
+          // vocabulary for "the user never decided", so the tool call reports a
+          // refusal rather than hanging the turn.
+          this.deps.push({ t: 'approval.resolved', id: approvalId, sessionId: routingSessionId })
+          this.waterfalls.settle(approvalId, { kind: 'decide', outcome: 'cancelled' })
+        }, budget)
+        timer.unref?.()
+      }
       this.deps.push({
         t: 'approval.requested',
         id: approvalId,
@@ -122,6 +158,9 @@ export class ApprovalBridge {
     if (!this.waterfalls.matches(args.approvalId, args.sessionId)) {
       return { accepted: false, reason: 'not-pending' }
     }
+    // Keep the closed-set check at this boundary too: a direct caller (or a
+    // future parser change) must never settle an approval with an unknown
+    // outcome, since `outcome` is typed as a closed union.
     if (args.decision !== 'allowed-once' && args.decision !== 'rejected') {
       return { accepted: false, reason: 'bad-decision' }
     }
@@ -131,7 +170,29 @@ export class ApprovalBridge {
 
   /** Bridge connection replaced/closed: delegate every unsettled approval. */
   delegateAll(): void {
-    for (const id of this.waterfalls.ids()) this.waterfalls.settle(id, { kind: 'delegate' })
+    for (const id of this.waterfalls.ids()) {
+      // Withdraw the card first so the extension's replay cache cannot keep a
+      // card that can only answer `not-pending`.
+      const sessionId = this.waterfalls.sessionOf(id)
+      if (sessionId !== undefined) this.deps.push({ t: 'approval.resolved', id, sessionId })
+      this.waterfalls.settle(id, { kind: 'delegate' })
+    }
+  }
+
+  /** A new connection took over: re-push pending approvals to the fresh panel. */
+  replay(): void {
+    for (const id of this.waterfalls.ids()) {
+      const entry = this.waterfalls.payloadOf(id)
+      if (entry === undefined) continue
+      this.deps.push({
+        t: 'approval.requested',
+        id,
+        sessionId: entry.sessionId,
+        toolName: entry.prompt.toolName,
+        ...(entry.prompt.callId === undefined ? {} : { callId: entry.prompt.callId }),
+        ...(entry.prompt.reason === undefined ? {} : { reason: entry.prompt.reason }),
+      })
+    }
   }
 
   /** Plugin unload: answer everything fail-closed so no tool call outlives the plugin. */

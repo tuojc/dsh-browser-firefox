@@ -46,10 +46,13 @@ export function withSessionWorkspace(
   let workspacePromise: Promise<WorkspaceId | undefined> | undefined
   const ensureWorkspace = (): Promise<WorkspaceId | undefined> => {
     if (workspacePromise !== undefined) return workspacePromise
-    workspacePromise = (async () => {
+    const pending = (async () => {
       try {
         await mkdir(workspacePath, { recursive: true })
-        const result = await dispatch('workspace/create', { request: { path: workspacePath } }, new AbortController().signal)
+        // A hung workspace/create would hang every later session/create on
+        // the cached promise; bound it with a timeout.
+        const signal = AbortSignal.timeout(10_000)
+        const result = await dispatch('workspace/create', { request: { path: workspacePath } }, signal)
         if (!result.ok) {
           warn(
             `browser bridge: workspace/create failed for "${workspacePath}" `
@@ -72,13 +75,24 @@ export function withSessionWorkspace(
         return undefined
       }
     })()
-    return workspacePromise
+    workspacePromise = pending
+    // Only cache SUCCESS: a transient failure (or a hung request rejected by
+    // its timeout) must be retried on the next create instead of disabling
+    // grouping for the plugin's whole lifetime.
+    void pending.then((value) => {
+      if (value === undefined && workspacePromise === pending) workspacePromise = undefined
+    }, () => {
+      if (workspacePromise === pending) workspacePromise = undefined
+    })
+    return pending
   }
 
   return async (method, args, signal) => {
     if (method !== 'session/create') return dispatch(method, args, signal)
     const request = requestArg(args)
-    if (request.workspaceId !== undefined) return dispatch(method, args, signal)
+    // An explicit workspace or cwd is the caller's choice; never silently
+    // replace it with the browser-sessions workspace.
+    if (request.workspaceId !== undefined || request.cwd !== undefined) return dispatch(method, args, signal)
     const workspaceId = await ensureWorkspace()
     if (workspaceId === undefined) return dispatch(method, args, signal)
     const next: Record<string, unknown> = { ...request, workspaceId }

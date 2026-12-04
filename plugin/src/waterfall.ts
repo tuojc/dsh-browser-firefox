@@ -18,6 +18,14 @@ interface Entry<TOutcome, TPayload> {
   readonly payload: TPayload
   /** Domain policy for one settlement; invoked at most once per id. */
   readonly complete: (outcome: TOutcome) => void
+  /**
+   * Domain policy for a settlement that THREW. Without it, an exception
+   * escaping {@link complete} would leave the waterfall's promise pending
+   * forever (the entry is already gone, so no later settlement can reach it),
+   * and — when the throw happens inside a socket `close` listener — escape as
+   * an uncaught exception the host turns into a fatal exit.
+   */
+  readonly fail: (error: unknown) => void
   readonly signal: AbortSignal | undefined
   readonly onAbort: (() => void) | undefined
   settled: boolean
@@ -40,12 +48,15 @@ export class PendingWaterfalls<TOutcome, TPayload = undefined> {
     signal: AbortSignal | undefined
     payload: TPayload
     complete: (outcome: TOutcome) => void
+    /** Settlement of a `complete` that threw; must reject the caller's promise. */
+    fail: (error: unknown) => void
     onAbort: () => void
   }): void {
     const entry: Entry<TOutcome, TPayload> = {
       sessionId: input.sessionId,
       payload: input.payload,
       complete: input.complete,
+      fail: input.fail,
       signal: input.signal,
       onAbort: input.onAbort,
       settled: false,
@@ -68,6 +79,11 @@ export class PendingWaterfalls<TOutcome, TPayload = undefined> {
     return this.entries.get(id)?.payload
   }
 
+  /** Asking session registered with one unsettled entry (undefined once settled). */
+  sessionOf(id: string): string | undefined {
+    return this.entries.get(id)?.sessionId
+  }
+
   /**
    * Settle one request. Later settlements for the same id are no-ops, and the
    * entry is dropped together with its abort listener.
@@ -80,7 +96,14 @@ export class PendingWaterfalls<TOutcome, TPayload = undefined> {
     entry.settled = true
     this.entries.delete(id)
     if (entry.onAbort !== undefined) entry.signal?.removeEventListener('abort', entry.onAbort)
-    entry.complete(outcome)
+    try {
+      entry.complete(outcome)
+    } catch (error) {
+      // The domain policy threw before it could settle the caller's promise.
+      // Report it through the failure channel so the tool call fails instead
+      // of hanging, and never let it escape into a socket event listener.
+      entry.fail(error)
+    }
     return true
   }
 

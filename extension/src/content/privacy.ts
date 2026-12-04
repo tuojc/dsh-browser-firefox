@@ -19,6 +19,10 @@ const SENSITIVE_PATTERNS = [
   /cvc/i,
   /secret/i,
   /pwd/i,
+  /密码/,
+  /口令/,
+  /卡号/,
+  /验证码/,
 ]
 
 /**
@@ -31,12 +35,28 @@ export function isSensitiveField(el: Element): boolean {
   if (el instanceof HTMLInputElement) {
     if (el.type === 'password') return true
     const autocomplete = String(el.autocomplete)
-    if (autocomplete === 'credit-card' || autocomplete.startsWith('cc-')) return true
+    if (autocomplete === 'credit-card' || autocomplete.startsWith('cc-')
+      || autocomplete === 'current-password' || autocomplete === 'new-password'
+      || autocomplete === 'one-time-code') return true
   }
   const name = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
     ? el.name
     : ''
-  const haystack = [el.id, name, el.getAttribute('aria-label')].filter(Boolean).join(' ')
+  // Component libraries often leave id/name as opaque generated values (f2,
+  // field-3) and put the real label in a <label> or aria-labelledby element.
+  // Include that text so "支付密码" fields are still masked.
+  const labelledBy = el.getAttribute('aria-labelledby')
+  const labelTexts = labelledBy
+    ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').filter(Boolean)
+    : []
+  const labelable = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
+    ? el
+    : undefined
+  const implicitLabels = labelable?.labels
+    ? Array.from(labelable.labels).map((label) => label.textContent ?? '').filter(Boolean)
+    : []
+  const haystack = [el.id, name, el.getAttribute('aria-label'), ...labelTexts, ...implicitLabels]
+    .filter(Boolean).join(' ')
   return SENSITIVE_PATTERNS.some((pattern) => pattern.test(haystack))
 }
 
