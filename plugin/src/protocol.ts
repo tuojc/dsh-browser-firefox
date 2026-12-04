@@ -431,3 +431,42 @@ function isWireFailure(value: unknown): value is RemoteWireFailure {
     && typeof (value as Record<string, unknown>).code === 'string'
     && typeof (value as Record<string, unknown>).message === 'string'
 }
+
+/** How many leading segments both components must agree on. */
+const COMPARED_SEGMENTS = 3
+
+/**
+ * Whether two component versions are compatible.
+ *
+ * Both ends are released together, but they do not always change together: a
+ * fix that only touches the extension should not force a plugin release, yet a
+ * plain equality check would flag the pair as mismatched and put a banner in the
+ * sidebar. The convention is therefore a fourth, per-component segment —
+ * `0.5.5` for a joint release, `0.5.5.1` for an extension-only follow-up — and
+ * this function compares only the first three segments.
+ *
+ * A version with fewer than three segments is compared strictly: `0.5` is not a
+ * prefix of `0.5.5` for this purpose, because a two-segment version does not say
+ * which patch line it belongs to, and treating it as a prefix would silently
+ * accept a genuinely different build.
+ *
+ * AMO only accepts 1–4 dot-separated integers, so a fourth segment is the only
+ * way to add a component-local revision; a `-beta` suffix would be rejected at
+ * upload.
+ *
+ * @param a - one component's version.
+ * @param b - the other component's version.
+ * @returns true when the first three segments match, or when both are identical.
+ */
+export function versionsCompatible(a: string, b: string): boolean {
+  if (a === b) return true
+  const left = a.split('.')
+  const right = b.split('.')
+  // A version with fewer than three segments does not say which patch line it
+  // belongs to, so it is never treated as a prefix of a longer one.
+  if (left.length < COMPARED_SEGMENTS || right.length < COMPARED_SEGMENTS) return false
+  for (let index = 0; index < COMPARED_SEGMENTS; index += 1) {
+    if (left[index] !== right[index]) return false
+  }
+  return true
+}

@@ -200,6 +200,32 @@ describe('BridgeServer', () => {
     }
   })
 
+  it('treats a fourth version segment as compatible', async () => {
+    // 只改扩展时给它加第 4 段，插件保持三段：不该触发不一致告警。
+    const mismatches: string[] = []
+    const { server, url } = await startBridge({
+      version: '0.5.5',
+      onVersionMismatch: (v) => { mismatches.push(v) },
+    })
+    try {
+      const { ws, frames } = await connect(url)
+      send(ws, { t: 'hello', token: TOKEN, caps: CAPS, version: '0.5.5.1' })
+      await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
+      expect(mismatches).toEqual([])
+      ws.close()
+      await waitFor(() => false, 30).catch(() => {})
+
+      // 前三段不同仍然告警。
+      const other = await connect(url)
+      send(other.ws, { t: 'hello', token: TOKEN, caps: CAPS, version: '0.5.6' })
+      await waitFor(() => other.frames.some((f) => f.t === 'hello.ok'))
+      expect(mismatches).toEqual(['0.5.6'])
+      other.ws.close()
+    } finally {
+      await closeServer(server)
+    }
+  })
+
   it('omits version in hello.ok when the plugin version is unknown', async () => {
     const { server, url } = await startBridge()
     try {

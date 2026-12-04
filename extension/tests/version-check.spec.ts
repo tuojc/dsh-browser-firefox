@@ -13,13 +13,22 @@ beforeEach(() => {
 afterEach(() => { setMessageSource(undefined) })
 
 describe('versionMismatch', () => {
-  it('flags only when both versions are known and different', () => {
+  it('flags only when both versions are known and incompatible', () => {
     expect(versionMismatch('0.4.6', '0.4.6')).toBe(false)
     expect(versionMismatch('0.4.6', '0.4.5')).toBe(true)
     // 旧插件不带版本号：无法判断，不提示
     expect(versionMismatch('0.4.6', null)).toBe(false)
     expect(versionMismatch('0.4.6', undefined)).toBe(false)
     expect(versionMismatch('0.4.6', '')).toBe(false)
+  })
+
+  it('accepts a fourth segment, so one component can ship alone', () => {
+    // 加第 4 段的目的：只改扩展时不必同时给插件发版。
+    expect(versionMismatch('0.5.5.1', '0.5.5')).toBe(false)
+    expect(versionMismatch('0.5.5.2', '0.5.5.1')).toBe(false)
+    expect(versionMismatch('0.5.5', '0.5.5.1')).toBe(false)
+    // 前三段不同仍然报警。
+    expect(versionMismatch('0.5.5.1', '0.5.6')).toBe(true)
   })
 })
 

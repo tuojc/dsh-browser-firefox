@@ -2,14 +2,22 @@
  * 两端版本一致性检查：hello/hello.ok 互带版本号（0.4.6+），
  * 面板据此提示用户同时更新插件与扩展。
  *
+ * 只比较前三段：第 4 段是各端自己的修订号，只改一端时不必同时发版。
+ * 规则与插件侧共用 `versionsCompatible`，避免两端各写一套判断。
+ *
  * @module
  */
 
+import { versionsCompatible } from 'dsh-browser-firefox/src/protocol.ts'
 import { t } from './i18n.ts'
 
-/** 两端版本都已知且不相等 → 提示更新。旧对端不带版本号（null/undefined/空串）时不提示。 */
+/**
+ * 两端版本不兼容 → 提示更新。
+ * 旧对端不带版本号（null/undefined/空串）时不提示：无从判断，不该误报。
+ */
 export function versionMismatch(extensionVersion: string, pluginVersion: string | null | undefined): boolean {
-  return pluginVersion !== null && pluginVersion !== undefined && pluginVersion !== '' && pluginVersion !== extensionVersion
+  if (pluginVersion === null || pluginVersion === undefined || pluginVersion === '') return false
+  return !versionsCompatible(extensionVersion, pluginVersion)
 }
 
 /**

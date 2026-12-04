@@ -30,6 +30,7 @@ import {
   PING_INTERVAL_MS,
   BRIDGE_PROTOCOL_VERSION,
   parseBridgeFrame,
+  versionsCompatible,
   type BridgeFrame,
   type BridgeCaps,
   type ClientFrame,
@@ -517,7 +518,9 @@ export class BridgeServer {
     // A replacement keeps pending interaction cards alive; they are re-pushed
     // to the new panel just after the new connection owns the active slot.
     this.replaceConnection(true)
-    if (clientVersion !== undefined && this.deps.version !== undefined && clientVersion !== this.deps.version) {
+    // Only the first three segments must match: the fourth is a per-component
+    // revision, so an extension-only follow-up must not flag a mismatch.
+    if (clientVersion !== undefined && this.deps.version !== undefined && !versionsCompatible(clientVersion, this.deps.version)) {
       this.deps.onVersionMismatch?.(clientVersion)
     }
     const abort = new AbortController()
