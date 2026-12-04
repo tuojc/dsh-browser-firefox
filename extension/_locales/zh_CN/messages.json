@@ -1,0 +1,18 @@
+{
+  "extensionName": {
+    "message": "dsh 浏览器助手",
+    "description": "工具栏、about:addons 与 AMO 列表标题显示的附加组件名称。"
+  },
+  "extensionDescription": {
+    "message": "让 DeepSeek Harness 读取并操作你正在使用的浏览器标签页——登录态保留、后台静默新建标签页、按会话分组，问答卡片在侧边栏直接回答。",
+    "description": "about:addons 与 AMO 列表页显示的简述。AMO 概要有长度上限，改动时保持精简。"
+  },
+  "actionTitle": {
+    "message": "打开 dsh 助手",
+    "description": "工具栏按钮提示（点击切换侧边栏面板）。"
+  },
+  "sidebarTitle": {
+    "message": "dsh 浏览器助手",
+    "description": "Firefox 侧边栏标题栏显示的面板名称。"
+  }
+}

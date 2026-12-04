@@ -6,10 +6,34 @@ import { describe, expect, it } from 'vitest'
 interface Manifest {
   manifest_version?: number
   version?: string
+  default_locale?: string
+  name?: string
+  description?: string
+  action?: { default_title?: string }
+  sidebar_action?: { default_title?: string }
   permissions?: string[]
   content_security_policy?: { extension_pages?: string }
   browser_specific_settings?: { gecko?: { id?: string } }
   [key: string]: unknown
+}
+
+/** One locale's message catalogue (`_locales/<code>/messages.json`). */
+interface Messages {
+  [key: string]: { message?: string }
+}
+
+/**
+ * Every `__MSG_name__` placeholder a manifest value uses.
+ * @param value - one manifest string.
+ * @returns the referenced message names.
+ */
+function placeholdersOf(value: string | undefined): string[] {
+  if (typeof value !== 'string') return []
+  return [...value.matchAll(/__MSG_([A-Za-z0-9_]+)__/g)].map((match) => match[1] as string)
+}
+
+function readMessages(locale: string): Messages {
+  return JSON.parse(readFileSync(join(packageDir, '_locales', locale, 'messages.json'), 'utf8')) as Messages
 }
 
 /** 扩展包目录（vitest 的 cwd 就是它）；先自检，路径不对时大声失败。 */
@@ -98,6 +122,31 @@ describe('manifest.example.json 自洽性（CI 无个人 manifest 也要跑）',
   it('版本与 package.json 同步，gecko.id 仍是模板占位', () => {
     expect(example.version).toBe(read(packagePath).version)
     expect(example.browser_specific_settings?.gecko?.id).toBe('dsh-browser-firefox@example.com')
+  })
+
+  it('manifest 文案走 _locales 本地化，且每个占位符都有译文', () => {
+    // 硬编码的中文文案会让英文用户在 about:addons 与 AMO 列表里看到中文。
+    expect(example.default_locale).toBe('zh_CN')
+    const referenced = [
+      example.name,
+      example.description,
+      example.action?.default_title,
+      example.sidebar_action?.default_title,
+    ].flatMap(placeholdersOf)
+    expect(referenced.length).toBeGreaterThanOrEqual(4)
+
+    for (const locale of ['zh_CN', 'en']) {
+      const messages = readMessages(locale)
+      for (const key of referenced) {
+        expect(messages[key]?.message, `${locale}/messages.json 缺 ${key}`).toBeTruthy()
+      }
+    }
+  })
+
+  it('英文概述不超过 AMO 的 132 字符上限', () => {
+    const en = readMessages('en').extensionDescription?.message ?? ''
+    expect(en.length).toBeGreaterThan(20)
+    expect(en.length).toBeLessThanOrEqual(132)
   })
 })
 

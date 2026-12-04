@@ -24,6 +24,9 @@ export const copyManifest = {
     const source = existsSync(personal) ? personal : resolve(import.meta.dirname, 'manifest.example.json')
     copyFileSync(source, resolve(outDir, 'manifest.json'))
     cpSync(resolve(import.meta.dirname, 'assets'), resolve(outDir, 'assets'), { recursive: true })
+    // Localized manifest strings (`__MSG_*__`) resolve from `_locales/`; without
+    // this copy the built extension would load with literal placeholders.
+    cpSync(resolve(import.meta.dirname, '_locales'), resolve(outDir, '_locales'), { recursive: true })
   },
 }
 

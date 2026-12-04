@@ -1,7 +1,8 @@
 {
     "manifest_version": 3,
-    "name": "dsh 浏览器助手",
-    "description": "让 DeepSeek Harness 直接读取并操作你正在使用的浏览器标签页——纯文本交互、登录态保留、导航新建标签页并按会话分组。",
+    "default_locale": "zh_CN",
+    "name": "__MSG_extensionName__",
+    "description": "__MSG_extensionDescription__",
     "version": "0.5.2",
     "browser_specific_settings": {
         "gecko": {
@@ -35,14 +36,14 @@
         ]
     },
     "action": {
-        "default_title": "打开 dsh 助手",
+        "default_title": "__MSG_actionTitle__",
         "default_icon": {
             "16": "assets/icons/icon16.png",
             "32": "assets/icons/icon32.png"
         }
     },
     "sidebar_action": {
-        "default_title": "dsh 浏览器助手",
+        "default_title": "__MSG_sidebarTitle__",
         "default_panel": "panel/index.html",
         "default_icon": {
             "16": "assets/icons/icon16.png",

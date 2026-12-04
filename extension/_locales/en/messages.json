@@ -1,0 +1,18 @@
+{
+  "extensionName": {
+    "message": "dsh Browser Assistant",
+    "description": "Add-on name shown in the toolbar, about:addons, and the AMO listing title."
+  },
+  "extensionDescription": {
+    "message": "DeepSeek Harness can read and operate your own Firefox tabs — logins kept, background tabs, per-chat tab groups, sidebar questions.",
+    "description": "Add-on summary shown in about:addons and on the AMO listing. Localized into English because the upstream name and description were Chinese-only. Keep within AMO's 132-character summary limit."
+  },
+  "actionTitle": {
+    "message": "Open dsh assistant",
+    "description": "Toolbar button tooltip that toggles the sidebar panel."
+  },
+  "sidebarTitle": {
+    "message": "dsh Browser Assistant",
+    "description": "Sidebar panel title shown in Firefox's sidebar header."
+  }
+}
