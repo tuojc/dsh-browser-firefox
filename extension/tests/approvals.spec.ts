@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { approvalReceiptReason, approvalReasonText } from '../src/panel/approvals.ts'
 import type { PendingApproval } from '../src/panel/events.ts'
+import { setMessageSource } from '../src/panel/i18n.ts'
+
+beforeEach(() => {
+  setMessageSource({ getMessage: (key) => (key === 'approval.fallbackReason' ? '宿主需要在执行前得到你的确认。' : '') })
+})
+afterEach(() => { setMessageSource(undefined) })
 
 const approval: PendingApproval = { approvalId: 'a1', sessionId: 's1', toolName: 'bash' }
 

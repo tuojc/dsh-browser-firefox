@@ -5,6 +5,8 @@
  * @module
  */
 
+import { t } from './i18n.ts'
+
 /** 两端版本都已知且不相等 → 提示更新。旧对端不带版本号（null/undefined/空串）时不提示。 */
 export function versionMismatch(extensionVersion: string, pluginVersion: string | null | undefined): boolean {
   return pluginVersion !== null && pluginVersion !== undefined && pluginVersion !== '' && pluginVersion !== extensionVersion
@@ -19,5 +21,5 @@ export function pluginVersionLabel(
   state: 'connected' | 'connecting' | 'reconnecting' | 'stopped' | 'unauthorized',
 ): string {
   if (pluginVersion !== null && pluginVersion !== undefined && pluginVersion !== '') return pluginVersion
-  return state === 'connected' ? '未知（插件版本过旧）' : '未连接'
+  return state === 'connected' ? t('version.unknown') : t('version.disconnected')
 }

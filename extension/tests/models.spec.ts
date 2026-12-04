@@ -122,11 +122,29 @@ describe('modelSelectErrorMessage', () => {
 
 describe('permission short labels', () => {
   it('covers every level with a short label', async () => {
-    const { PERMISSION_LEVEL_SHORT, PERMISSION_LEVEL_LABELS, PERMISSION_LEVEL_HINTS } = await import('../src/panel/permissions.ts')
-    for (const level of ['locked', 'read', 'readwrite'] as const) {
-      expect(PERMISSION_LEVEL_SHORT[level].length).toBeGreaterThan(0)
-      expect(PERMISSION_LEVEL_LABELS[level]).toContain(PERMISSION_LEVEL_SHORT[level])
-      expect(PERMISSION_LEVEL_HINTS[level].length).toBeGreaterThan(0)
+    const { permissionLevelHint, permissionLevelLabel, permissionLevelShort } = await import('../src/panel/permissions.ts')
+    const { setMessageSource } = await import('../src/panel/i18n.ts')
+    setMessageSource({
+      getMessage: (key) => ({
+        'permission.locked': 'Locked (hands off)',
+        'permission.read': 'Read-only (do not act)',
+        'permission.readwrite': 'Read-write (all allowed)',
+        'permission.locked.short': 'Locked',
+        'permission.read.short': 'Read-only',
+        'permission.readwrite.short': 'Read-write',
+        'permission.locked.hint': 'Chat only.',
+        'permission.read.hint': 'Reads allowed.',
+        'permission.readwrite.hint': 'Everything allowed.',
+      } as Record<string, string>)[key] ?? '',
+    })
+    try {
+      for (const level of ['locked', 'read', 'readwrite'] as const) {
+        expect(permissionLevelShort(level).length).toBeGreaterThan(0)
+        expect(permissionLevelLabel(level)).toContain(permissionLevelShort(level))
+        expect(permissionLevelHint(level).length).toBeGreaterThan(0)
+      }
+    } finally {
+      setMessageSource(undefined)
     }
   })
 })

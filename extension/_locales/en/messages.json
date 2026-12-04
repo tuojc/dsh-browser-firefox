@@ -5,7 +5,7 @@
   },
   "extensionDescription": {
     "message": "Let DeepSeek Harness read and operate the Firefox tabs you are already using — logins preserved, new tabs opened silently in the background, one tab group per conversation, and question cards answered right in the sidebar.",
-    "description": "Add-on summary shown in about:addons and on the AMO listing. Localized into English because the upstream name and description were Chinese-only. Keep within AMO's 250-character summary limit."
+    "description": "Add-on summary shown in about:addons and on the AMO listing. Keep within AMO's 250-character summary limit."
   },
   "actionTitle": {
     "message": "Open dsh assistant",
@@ -14,5 +14,69 @@
   "sidebarTitle": {
     "message": "dsh Browser Assistant",
     "description": "Sidebar panel title shown in Firefox's sidebar header."
+  },
+
+  "version.unknown": {
+    "message": "Unknown (plugin too old)",
+    "description": "Settings version row when the plugin is connected but did not report a version (pre-0.4.6)."
+  },
+  "version.disconnected": {
+    "message": "Not connected",
+    "description": "Settings version row when no plugin is connected."
+  },
+
+  "approval.fallbackReason": {
+    "message": "The host needs your confirmation before it continues.",
+    "description": "Approval card body when the host supplied no reason text."
+  },
+
+  "progress.acting": {
+    "message": "Operating the page",
+    "description": "Progress label while a browser tool call is running."
+  },
+  "progress.collecting": {
+    "message": "Collecting results",
+    "description": "Progress label after a browser tool call finished."
+  },
+  "progress.thinking": {
+    "message": "Thinking",
+    "description": "Default progress label while the assistant works."
+  },
+
+  "permission.locked": {
+    "message": "Locked (hands off the page)",
+    "description": "Permission level label: all page access denied."
+  },
+  "permission.read": {
+    "message": "Read-only (may read, may not act)",
+    "description": "Permission level label: reads allowed, actions denied."
+  },
+  "permission.readwrite": {
+    "message": "Read-write (reads and actions allowed)",
+    "description": "Permission level label: everything allowed."
+  },
+  "permission.locked.short": {
+    "message": "Locked",
+    "description": "Short permission label for the shield button."
+  },
+  "permission.read.short": {
+    "message": "Read-only",
+    "description": "Short permission label for the shield button."
+  },
+  "permission.readwrite.short": {
+    "message": "Read-write",
+    "description": "Short permission label for the shield button."
+  },
+  "permission.locked.hint": {
+    "message": "The assistant can only chat; reads and actions are refused.",
+    "description": "Permission level hint under the shield menu."
+  },
+  "permission.read.hint": {
+    "message": "Page content can be read; clicks, typing, and navigation are refused.",
+    "description": "Permission level hint under the shield menu."
+  },
+  "permission.readwrite.hint": {
+    "message": "Reads and actions are allowed automatically.",
+    "description": "Permission level hint under the shield menu."
   }
 }

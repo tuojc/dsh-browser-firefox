@@ -5,6 +5,7 @@
  */
 
 import type { PendingApproval } from './events.ts'
+import { t } from './i18n.ts'
 import { isRecord } from './json.ts'
 
 /** 侧边栏可回传的决策（宿主审批结果集只有这两个是用户动作）。 */
@@ -28,6 +29,5 @@ export function approvalReceiptReason(value: unknown): 'accepted' | 'not-pending
 /** 卡片正文：工具名 + 原因（缺失时给出中性说明）。 */
 export function approvalReasonText(approval: PendingApproval): string {
   const reason = approval.reason?.trim()
-  return reason !== undefined && reason !== '' ? reason : '宿主需要在执行前得到你的确认。'
+  return reason !== undefined && reason !== '' ? reason : t('approval.fallbackReason')
 }
-

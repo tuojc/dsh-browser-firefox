@@ -45,7 +45,7 @@ import {
 } from './pending-interactions.ts'
 import { pluginVersionLabel, versionMismatch } from './version-check.ts'
 import type { QuestionAnswer } from './questions.ts'
-import { PERMISSION_LEVEL_HINTS, PERMISSION_LEVEL_LABELS, PERMISSION_LEVEL_SHORT, type PermissionLevel } from './permissions.ts'
+import { permissionLevelHint, permissionLevelShort, type PermissionLevel } from './permissions.ts'
 import { renderMarkdown } from './markdown.ts'
 import whaleUrl from '../../assets/icons/deepseek-256.png'
 
@@ -1247,7 +1247,7 @@ export function App(): React.JSX.Element {
                   aria-haspopup="menu"
                   aria-expanded={permMenuOpen}
                   aria-label="权限级别"
-                  title={`权限级别：${PERMISSION_LEVEL_SHORT[settings?.permissionLevel ?? 'read']}`}
+                  title={permissionLevelShort(settings?.permissionLevel ?? 'read')}
                 >
                   <ShieldIcon />
                 </button>
@@ -1263,7 +1263,7 @@ export function App(): React.JSX.Element {
         {permMenuOpen && (
           <div className="perm-menu" role="menu" aria-label="权限级别" ref={permMenuRef}>
             <div className="perm-menu-title">权限级别</div>
-            {(Object.keys(PERMISSION_LEVEL_LABELS) as PermissionLevel[]).map((level) => {
+            {(['locked', 'read', 'readwrite'] as PermissionLevel[]).map((level) => {
               const active = (settings?.permissionLevel ?? 'read') === level
               return (
                 <button
@@ -1275,8 +1275,8 @@ export function App(): React.JSX.Element {
                 >
                   <span className="perm-option-check" aria-hidden="true">{active ? '✓' : ''}</span>
                   <span className="perm-option-text">
-                    <strong>{PERMISSION_LEVEL_SHORT[level]}</strong>
-                    <small>{PERMISSION_LEVEL_HINTS[level]}</small>
+                    <strong>{permissionLevelShort(level)}</strong>
+                    <small>{permissionLevelHint(level)}</small>
                   </span>
                 </button>
               )

@@ -1,6 +1,16 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { versionMismatch } from '../src/panel/version-check.ts'
+import { setMessageSource } from '../src/panel/i18n.ts'
+
+beforeEach(() => {
+  setMessageSource({
+    getMessage: (key) => (key === 'version.unknown'
+      ? '未知（插件版本过旧）'
+      : key === 'version.disconnected' ? '未连接' : ''),
+  })
+})
+afterEach(() => { setMessageSource(undefined) })
 
 describe('versionMismatch', () => {
   it('flags only when both versions are known and different', () => {

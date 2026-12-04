@@ -14,5 +14,69 @@
   "sidebarTitle": {
     "message": "dsh 浏览器助手",
     "description": "Firefox 侧边栏标题栏显示的面板名称。"
+  },
+
+  "version.unknown": {
+    "message": "未知（插件版本过旧）",
+    "description": "设置页版本行：插件已连接但未上报版本号（0.4.6 之前）。"
+  },
+  "version.disconnected": {
+    "message": "未连接",
+    "description": "设置页版本行：没有任何插件连接。"
+  },
+
+  "approval.fallbackReason": {
+    "message": "宿主需要在执行前得到你的确认。",
+    "description": "审批卡片正文：宿主没有给出原因时的中性说明。"
+  },
+
+  "progress.acting": {
+    "message": "正在操作页面",
+    "description": "浏览器工具调用进行中的进度标签。"
+  },
+  "progress.collecting": {
+    "message": "正在整理结果",
+    "description": "浏览器工具调用完成后的进度标签。"
+  },
+  "progress.thinking": {
+    "message": "正在思考",
+    "description": "助手工作时的默认进度标签。"
+  },
+
+  "permission.locked": {
+    "message": "锁定（不碰页面）",
+    "description": "权限级别标签：全部拒绝。"
+  },
+  "permission.read": {
+    "message": "只读（可读页面，禁止操作）",
+    "description": "权限级别标签：可读不可动。"
+  },
+  "permission.readwrite": {
+    "message": "读写（读取与操作都允许）",
+    "description": "权限级别标签：全部放行。"
+  },
+  "permission.locked.short": {
+    "message": "锁定",
+    "description": "盾牌按钮的短权限标签。"
+  },
+  "permission.read.short": {
+    "message": "只读",
+    "description": "盾牌按钮的短权限标签。"
+  },
+  "permission.readwrite.short": {
+    "message": "读写",
+    "description": "盾牌按钮的短权限标签。"
+  },
+  "permission.locked.hint": {
+    "message": "助手只能聊天，读取与操作都会被拒绝",
+    "description": "盾牌菜单下方的权限级别说明。"
+  },
+  "permission.read.hint": {
+    "message": "可读取页面内容；点击/输入/导航等会被拒绝",
+    "description": "盾牌菜单下方的权限级别说明。"
+  },
+  "permission.readwrite.hint": {
+    "message": "读取与操作全部自动允许",
+    "description": "盾牌菜单下方的权限级别说明。"
   }
 }
