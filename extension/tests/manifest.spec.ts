@@ -143,10 +143,13 @@ describe('manifest.example.json 自洽性（CI 无个人 manifest 也要跑）',
     }
   })
 
-  it('英文概述不超过 AMO 的 132 字符上限', () => {
+  it('英文概述不超过 AMO 的 250 字符上限', () => {
     const en = readMessages('en').extensionDescription?.message ?? ''
     expect(en.length).toBeGreaterThan(20)
-    expect(en.length).toBeLessThanOrEqual(132)
+    // The dev-hub summary counter reports "175 characters remaining" for a
+    // 75-character Chinese summary, so the real ceiling is 250, not the 132
+    // often quoted for extension *manifest* descriptions.
+    expect(en.length).toBeLessThanOrEqual(250)
   })
 })
 

@@ -4,8 +4,8 @@
     "description": "Add-on name shown in the toolbar, about:addons, and the AMO listing title."
   },
   "extensionDescription": {
-    "message": "DeepSeek Harness can read and operate your own Firefox tabs — logins kept, background tabs, per-chat tab groups, sidebar questions.",
-    "description": "Add-on summary shown in about:addons and on the AMO listing. Localized into English because the upstream name and description were Chinese-only. Keep within AMO's 132-character summary limit."
+    "message": "Let DeepSeek Harness read and operate the Firefox tabs you are already using — logins preserved, new tabs opened silently in the background, one tab group per conversation, and question cards answered right in the sidebar.",
+    "description": "Add-on summary shown in about:addons and on the AMO listing. Localized into English because the upstream name and description were Chinese-only. Keep within AMO's 250-character summary limit."
   },
   "actionTitle": {
     "message": "Open dsh assistant",

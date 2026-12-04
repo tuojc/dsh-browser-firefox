@@ -1,6 +1,6 @@
 # dsh-browser-firefox
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）的 Firefox 浏览器操作 bridge 插件。与 Firefox 扩展「[DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-%E6%B5%8F%E8%A7%88%E5%99%A8%E5%8A%A9%E6%89%8B/)」配套使用，让模型读取并操作你正在使用的 Firefox 标签页（登录态保留、后台静默新开标签页、会话级标签页组）。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）的 Firefox 浏览器操作 bridge 插件。与 Firefox 扩展「[DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)」配套使用，让模型读取并操作你正在使用的 Firefox 标签页（登录态保留、后台静默新开标签页、会话级标签页组）。
 
 完整文档与源码：<https://github.com/tuojc/dsh-browser-firefox>
 
@@ -16,7 +16,7 @@ dsh plugin --profile web add dsh-browser-firefox@latest
 
 ## 配套扩展与 token
 
-1. 从 AMO 安装 Firefox 扩展：[DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-%E6%B5%8F%E8%A7%88%E5%99%A8%E5%8A%A9%E6%89%8B/)。
+1. 从 AMO 安装 Firefox 扩展：[DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)。
 2. 打开扩展侧边栏 → 设置 → 把 `~/.dsh/ext-bridge-token` 的内容粘贴到 Token 一栏 → 保存并连接（桥地址留空即可自动探测 3080/3081/3090 与发现信标段 43189–43198）。
 
 > Firefox 的 `moz-extension://` Origin 是每次安装随机生成的 UUID，不构成身份边界，因此 0.3.1 起 Firefox 客户端必须出示 token（与上游 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser) 同步的安全收紧）。

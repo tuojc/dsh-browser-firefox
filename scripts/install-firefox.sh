@@ -35,7 +35,7 @@ print_pair "✓ 插件已安装（升级也是同一条命令）" "Plugin instal
 
 # ---- 打开扩展商店页并打印 token 指引 ----
 print_step 3 "安装 Firefox 扩展并填写 token" "Install the Firefox extension and set the token"
-AMO_URL='https://addons.mozilla.org/zh-CN/firefox/addon/dsh-%E6%B5%8F%E8%A7%88%E5%99%A8%E5%8A%A9%E6%89%8B/'
+AMO_URL='https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/'
 open -a Firefox "$AMO_URL" 2>/dev/null || open -b org.mozilla.firefox "$AMO_URL" 2>/dev/null || printf '请手动打开：%s\n' "$AMO_URL"
 
 printf '\n'

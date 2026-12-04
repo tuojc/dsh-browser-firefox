@@ -38,7 +38,7 @@ dsh plugin --profile web add dsh-browser-firefox@latest
 
 ### 第 2 步：安装 Firefox 扩展
 
-扩展已上架 Firefox 扩展商店，直接安装👉 [DSH 浏览器助手 - addons.mozilla.org](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-%E6%B5%8F%E8%A7%88%E5%99%A8%E5%8A%A9%E6%89%8B/)（也可在 AMO 搜索「dsh 浏览器助手」）。
+扩展已上架 Firefox 扩展商店，直接安装👉 [DSH 浏览器助手 - addons.mozilla.org](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)（也可在 AMO 搜索「dsh 浏览器助手」）。
 
 ### 第 3 步：填写 token（仅首次）
 
