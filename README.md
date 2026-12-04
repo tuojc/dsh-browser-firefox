@@ -38,7 +38,7 @@ dsh plugin --profile web add dsh-browser-firefox@latest
 
 ### Step 2: install the Firefox extension
 
-The extension is published on addons.mozilla.org — install it directly: [dsh Browser Assistant](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) (or search for "dsh 浏览器助手" on AMO).
+The extension is published on addons.mozilla.org — install it directly: [dsh Browser Assistant](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) (or search for "dsh Browser Assistant" on AMO).
 
 ### Step 3: enter the token (first run only)
 

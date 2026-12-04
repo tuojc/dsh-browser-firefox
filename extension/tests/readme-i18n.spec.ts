@@ -20,8 +20,15 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const repoRoot = join(process.cwd(), '..')
-const enPath = join(repoRoot, 'README.md')
-const zhPath = join(repoRoot, 'README.zh.md')
+
+/**
+ * Every bilingual pair in the repository. The plugin README is the page npm
+ * shows for the package, so it needs the same guarantee as the repository's.
+ */
+const PAIRS = [
+  { label: '仓库根', en: join(repoRoot, 'README.md'), zh: join(repoRoot, 'README.zh.md') },
+  { label: 'plugin（npm 页面）', en: join(repoRoot, 'plugin', 'README.md'), zh: join(repoRoot, 'plugin', 'README.zh.md') },
+] as const
 
 function read(path: string): string {
   return readFileSync(path, 'utf8')
@@ -48,7 +55,7 @@ function fenceCount(markdown: string): number {
   return markdown.split(/\r?\n/).filter((line) => line.trimStart().startsWith('```')).length / 2
 }
 
-describe('README 中英双语一致性', () => {
+describe.each(PAIRS)('$label README 中英双语一致性', ({ en: enPath, zh: zhPath }) => {
   const en = read(enPath)
   const zh = read(zhPath)
 
@@ -70,10 +77,11 @@ describe('README 中英双语一致性', () => {
   })
 
   it('英文版不残留成段中文（标题与正文）', () => {
-    // 允许引用附加组件的中文名（搜索指引、AMO 链接），用引号括起来的部分不是漏译；
-    // 其余成句中文说明英文版有段落没翻译。
-    const withoutQuotedNames = en.replace(/"[^"]*"/g, '""').replace(/\([^)]*[\u4e00-\u9fff][^)]*\)/g, '()')
-    const proseLines = withoutQuotedNames.split(/\r?\n/).filter((line) => /[\u4e00-\u9fff]{4,}/.test(line))
+    // 语言切换行 `[English](README.md) | [中文](README.zh.md)` 里的「中文」是
+    // 链接文字，不是漏译；引号内的附加组件中文名同理。其余成句中文说明漏译。
+    const withoutSwitcher = en.replace(/\[[^\]]*\]\(README\.zh\.md\)/g, '')
+    const withoutQuotedNames = withoutSwitcher.replace(/"[^"]*"/g, '""').replace(/\([^)]*[\u4e00-\u9fff][^)]*\)/g, '()')
+    const proseLines = withoutQuotedNames.split(/\r?\n/).filter((line) => /[\u4e00-\u9fff]{2,}/.test(line))
     expect(proseLines, `英文版疑似残留中文：\n${proseLines.slice(0, 3).join('\n')}`).toHaveLength(0)
   })
 })

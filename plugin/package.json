@@ -46,7 +46,8 @@
     "lib/types/**/*.d.ts",
     "cordis.patch.yml",
     "src",
-    "icon.svg"
+    "icon.svg",
+    "README.zh.md"
   ],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.2.0-alpha.1",
