@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t } from './i18n.ts'
 import {
   findCatalogModel,
   modelDisplayName,
@@ -61,21 +62,21 @@ export function ModelPicker({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label="选择模型"
-        title={`当前模型：${modelDisplayName(catalog, selection)}`}
+        aria-label={t('model.selectAria')}
+        title={`${t('model.currentTitle')}: ${modelDisplayName(catalog, selection)}`}
       >
-        <span className="model-chip-name">{busy ? '切换中…' : modelDisplayName(catalog, selection)}</span>
+        <span className="model-chip-name">{busy ? t('model.switching') : modelDisplayName(catalog, selection)}</span>
         <svg viewBox="0 0 10 6" aria-hidden="true" className="model-chip-caret">
           <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
       {open && (
-        <div className="model-menu" role="listbox" aria-label="模型目录">
-          {catalog === null && catalogError === null && <div className="model-menu-note">目录加载中…</div>}
+        <div className="model-menu" role="listbox" aria-label={t('model.catalogAria')}>
+          {catalog === null && catalogError === null && <div className="model-menu-note">{t('model.loading')}</div>}
           {catalogError !== null && (
             <div className="model-menu-note">
               <span>{catalogError}</span>
-              <button className="model-menu-retry" onClick={onRetry}>重试</button>
+              <button className="model-menu-retry" onClick={onRetry}>{t('model.retry')}</button>
             </div>
           )}
           {catalog !== null && catalog.groups.map((group) => {
@@ -84,7 +85,7 @@ export function ModelPicker({
               <div key={group.id} className={`model-group${routable ? '' : ' unroutable'}`}>
                 <div className="model-group-name">
                   {group.name}
-                  {!routable && <span className="model-group-tag">未配置</span>}
+                  {!routable && <span className="model-group-tag">{t('model.notConfigured')}</span>}
                 </div>
                 {group.models.map((model) => {
                   const candidate: ModelSelectionView = {
@@ -114,7 +115,7 @@ export function ModelPicker({
                         </span>
                       </button>
                       {active && efforts.length > 1 && (
-                        <div className="model-efforts" role="group" aria-label="推理强度">
+                        <div className="model-efforts" role="group" aria-label={t('model.effortsAria')}>
                           {efforts.map((effort) => {
                             const effortActive = selection?.reasoningEffort === effort.id
                               || (selection?.reasoningEffort === undefined && currentEntry?.reasoning?.defaultEffort === effort.id)
@@ -143,7 +144,7 @@ export function ModelPicker({
           })}
           {catalog !== null && catalog.failures.length > 0 && (
             <div className="model-menu-note">
-              {catalog.failures.length} 个提供商目录加载失败：{catalog.failures.map((failure) => failure.name).join('、')}
+              {t('model.failures', [String(catalog.failures.length), catalog.failures.map((failure) => failure.name).join(', ')])}
             </div>
           )}
         </div>

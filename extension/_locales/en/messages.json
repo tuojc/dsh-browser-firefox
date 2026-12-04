@@ -15,7 +15,6 @@
     "message": "dsh Browser Assistant",
     "description": "Sidebar panel title shown in Firefox's sidebar header."
   },
-
   "version.unknown": {
     "message": "Unknown (plugin too old)",
     "description": "Settings version row when the plugin is connected but did not report a version (pre-0.4.6)."
@@ -24,12 +23,10 @@
     "message": "Not connected",
     "description": "Settings version row when no plugin is connected."
   },
-
   "approval.fallbackReason": {
     "message": "The host needs your confirmation before it continues.",
     "description": "Approval card body when the host supplied no reason text."
   },
-
   "progress.acting": {
     "message": "Operating the page",
     "description": "Progress label while a browser tool call is running."
@@ -42,7 +39,6 @@
     "message": "Thinking",
     "description": "Default progress label while the assistant works."
   },
-
   "permission.locked": {
     "message": "Locked (hands off the page)",
     "description": "Permission level label: all page access denied."
@@ -78,5 +74,125 @@
   "permission.readwrite.hint": {
     "message": "Reads and actions are allowed automatically.",
     "description": "Permission level hint under the shield menu."
+  },
+  "question.eyebrow": {
+    "message": "Waiting for your answer",
+    "description": "问答卡片顶部小标题"
+  },
+  "question.title": {
+    "message": "The assistant needs your confirmation",
+    "description": "问答卡片标题"
+  },
+  "question.dismiss": {
+    "message": "Dismiss",
+    "description": "问答卡片：放弃回答"
+  },
+  "question.submitting": {
+    "message": "Answering…",
+    "description": "问答卡片：提交中"
+  },
+  "question.answer": {
+    "message": "Answer",
+    "description": "问答卡片：提交答案"
+  },
+  "question.customWithOptions": {
+    "message": "Or type another answer",
+    "description": "有选项时的自定义答案占位符"
+  },
+  "question.customOnly": {
+    "message": "Type your answer",
+    "description": "无选项时的答案占位符"
+  },
+  "question.customAria": {
+    "message": "Type your answer",
+    "description": "自定义答案输入框的无障碍标签"
+  },
+  "approval.eyebrow": {
+    "message": "Waiting for your permission",
+    "description": "审批卡片顶部小标题"
+  },
+  "approval.title": {
+    "message": "The assistant requests permission",
+    "description": "审批卡片标题"
+  },
+  "approval.allowOnce": {
+    "message": "Allow once",
+    "description": "审批卡片：允许一次"
+  },
+  "approval.reject": {
+    "message": "Reject",
+    "description": "审批卡片：拒绝"
+  },
+  "model.selectAria": {
+    "message": "Choose a model",
+    "description": "模型选择器的无障碍标签"
+  },
+  "model.currentTitle": {
+    "message": "Current model",
+    "description": "模型按钮的提示前缀"
+  },
+  "model.switching": {
+    "message": "Switching…",
+    "description": "正在切换模型"
+  },
+  "model.catalogAria": {
+    "message": "Model catalog",
+    "description": "模型菜单的无障碍标签"
+  },
+  "model.loading": {
+    "message": "Loading the catalog…",
+    "description": "模型目录加载中"
+  },
+  "model.retry": {
+    "message": "Retry",
+    "description": "重新加载模型目录"
+  },
+  "model.notConfigured": {
+    "message": "Not configured",
+    "description": "模型不可路由的标记"
+  },
+  "model.effortsAria": {
+    "message": "Reasoning effort",
+    "description": "推理强度选择组的无障碍标签"
+  },
+  "model.failures": {
+    "message": "Provider catalogs failed to load ($1): $2",
+    "description": "部分模型目录加载失败（$1 数量，$2 名称）"
+  },
+  "images.loadFailed": {
+    "message": "Image failed to load",
+    "description": "历史图片读取失败"
+  },
+  "images.open": {
+    "message": "Open image",
+    "description": "点击图片放大"
+  },
+  "images.fallbackName": {
+    "message": "Image",
+    "description": "没有文件名的图片的显示名"
+  },
+  "images.loadFailedRetry": {
+    "message": "Image failed to load — click to retry",
+    "description": "图片读取失败且可重试"
+  },
+  "images.loading": {
+    "message": "Loading image…",
+    "description": "图片正在读取"
+  },
+  "images.openLarge": {
+    "message": "Open large view",
+    "description": "缩略图的悬停提示"
+  },
+  "images.openAria": {
+    "message": "View image $1",
+    "description": "缩略图的无障碍标签（$1 图片名）"
+  },
+  "images.previewAria": {
+    "message": "Image preview",
+    "description": "大图预览对话框的无障碍标签"
+  },
+  "images.closeAria": {
+    "message": "Close preview",
+    "description": "关闭大图预览"
   }
 }

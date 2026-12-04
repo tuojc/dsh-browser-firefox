@@ -1,4 +1,5 @@
 import type { PendingApproval } from './events.ts'
+import { t } from './i18n.ts'
 import { approvalReasonText, type ApprovalDecision } from './approvals.ts'
 
 /**
@@ -19,8 +20,8 @@ export function ApprovalCard({
       <header className="approval-heading">
         <span className="approval-mark" aria-hidden="true">!</span>
         <div>
-          <span className="eyebrow">等待你的许可</span>
-          <h2 id="approval-card-title">助手请求权限</h2>
+          <span className="eyebrow">{t('approval.eyebrow')}</span>
+          <h2 id="approval-card-title">{t('approval.title')}</h2>
         </div>
       </header>
       <div className="approval-body">
@@ -31,10 +32,10 @@ export function ApprovalCard({
       </div>
       <div className="approval-actions">
         <button className="primary" disabled={submitting} onClick={() => onDecide('allowed-once')}>
-          允许一次
+          {t('approval.allowOnce')}
         </button>
         <button className="secondary danger" disabled={submitting} onClick={() => onDecide('rejected')}>
-          拒绝
+          {t('approval.reject')}
         </button>
       </div>
     </section>

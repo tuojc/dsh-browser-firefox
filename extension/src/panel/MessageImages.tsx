@@ -1,4 +1,5 @@
 import { memo, useEffect, useMemo, useState } from 'react'
+import { t } from './i18n.ts'
 import type { PanelApi } from './api.ts'
 import { attachmentResponseDataUrl, type ImageAttachmentRefView } from './attachments.ts'
 
@@ -34,7 +35,7 @@ const MessageImage = memo(function MessageImage({
   const [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false)
   const fit = useMemo(() => imageFit(attachment), [attachment])
-  const label = attachment.name ?? '图片'
+  const label = attachment.name ?? t('images.fallbackName')
 
   useEffect(() => {
     let current = true
@@ -61,7 +62,7 @@ const MessageImage = memo(function MessageImage({
   if (failed) {
     return (
       <button type="button" className="message-image-error" onClick={() => { setAttempt((value) => value + 1) }}>
-        图片加载失败，点击重试
+        {t('images.loadFailedRetry')}
       </button>
     )
   }
@@ -73,18 +74,18 @@ const MessageImage = memo(function MessageImage({
         className={`message-image ${single ? 'single' : 'tile'}`}
         style={single ? { width: fit.width, height: fit.height } : undefined}
         disabled={src === null}
-        title="查看大图"
-        aria-label={`查看图片 ${label}`}
+        title={t('images.openLarge')}
+        aria-label={t('images.openAria', [label])}
         onClick={() => { setOpen(true) }}
       >
         {src === null
-          ? <span>图片加载中…</span>
+          ? <span>{t('images.loading')}</span>
           : <img src={src} alt={label} style={single ? { objectPosition: fit.objectPosition } : undefined} />}
       </button>
       {open && src !== null && (
-        <div className="image-lightbox" role="dialog" aria-modal="true" aria-label="图片预览"
+        <div className="image-lightbox" role="dialog" aria-modal="true" aria-label={t('images.previewAria')}
           onClick={() => { setOpen(false) }}>
-          <button type="button" aria-label="关闭预览" onClick={() => { setOpen(false) }}>×</button>
+          <button type="button" aria-label={t('images.closeAria')} onClick={() => { setOpen(false) }}>×</button>
           <img src={src} alt={label} onClick={(event) => { event.stopPropagation() }} />
         </div>
       )}

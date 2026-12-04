@@ -15,7 +15,6 @@
     "message": "dsh 浏览器助手",
     "description": "Firefox 侧边栏标题栏显示的面板名称。"
   },
-
   "version.unknown": {
     "message": "未知（插件版本过旧）",
     "description": "设置页版本行：插件已连接但未上报版本号（0.4.6 之前）。"
@@ -24,12 +23,10 @@
     "message": "未连接",
     "description": "设置页版本行：没有任何插件连接。"
   },
-
   "approval.fallbackReason": {
     "message": "宿主需要在执行前得到你的确认。",
     "description": "审批卡片正文：宿主没有给出原因时的中性说明。"
   },
-
   "progress.acting": {
     "message": "正在操作页面",
     "description": "浏览器工具调用进行中的进度标签。"
@@ -42,7 +39,6 @@
     "message": "正在思考",
     "description": "助手工作时的默认进度标签。"
   },
-
   "permission.locked": {
     "message": "锁定（不碰页面）",
     "description": "权限级别标签：全部拒绝。"
@@ -78,5 +74,125 @@
   "permission.readwrite.hint": {
     "message": "读取与操作全部自动允许",
     "description": "盾牌菜单下方的权限级别说明。"
+  },
+  "question.eyebrow": {
+    "message": "等待你的回答",
+    "description": "问答卡片顶部小标题"
+  },
+  "question.title": {
+    "message": "助手需要你确认",
+    "description": "问答卡片标题"
+  },
+  "question.dismiss": {
+    "message": "放弃",
+    "description": "问答卡片：放弃回答"
+  },
+  "question.submitting": {
+    "message": "回答中…",
+    "description": "问答卡片：提交中"
+  },
+  "question.answer": {
+    "message": "回答",
+    "description": "问答卡片：提交答案"
+  },
+  "question.customWithOptions": {
+    "message": "或输入其他答案",
+    "description": "有选项时的自定义答案占位符"
+  },
+  "question.customOnly": {
+    "message": "输入你的答案",
+    "description": "无选项时的答案占位符"
+  },
+  "question.customAria": {
+    "message": "输入你的答案",
+    "description": "自定义答案输入框的无障碍标签"
+  },
+  "approval.eyebrow": {
+    "message": "等待你的许可",
+    "description": "审批卡片顶部小标题"
+  },
+  "approval.title": {
+    "message": "助手请求权限",
+    "description": "审批卡片标题"
+  },
+  "approval.allowOnce": {
+    "message": "允许一次",
+    "description": "审批卡片：允许一次"
+  },
+  "approval.reject": {
+    "message": "拒绝",
+    "description": "审批卡片：拒绝"
+  },
+  "model.selectAria": {
+    "message": "选择模型",
+    "description": "模型选择器的无障碍标签"
+  },
+  "model.currentTitle": {
+    "message": "当前模型",
+    "description": "模型按钮的提示前缀"
+  },
+  "model.switching": {
+    "message": "切换中…",
+    "description": "正在切换模型"
+  },
+  "model.catalogAria": {
+    "message": "模型目录",
+    "description": "模型菜单的无障碍标签"
+  },
+  "model.loading": {
+    "message": "目录加载中…",
+    "description": "模型目录加载中"
+  },
+  "model.retry": {
+    "message": "重试",
+    "description": "重新加载模型目录"
+  },
+  "model.notConfigured": {
+    "message": "未配置",
+    "description": "模型不可路由的标记"
+  },
+  "model.effortsAria": {
+    "message": "推理强度",
+    "description": "推理强度选择组的无障碍标签"
+  },
+  "model.failures": {
+    "message": "$1 个提供商目录加载失败：$2",
+    "description": "部分模型目录加载失败（$1 数量，$2 名称）"
+  },
+  "images.loadFailed": {
+    "message": "图片加载失败",
+    "description": "历史图片读取失败"
+  },
+  "images.open": {
+    "message": "查看大图",
+    "description": "点击图片放大"
+  },
+  "images.fallbackName": {
+    "message": "图片",
+    "description": "没有文件名的图片的显示名"
+  },
+  "images.loadFailedRetry": {
+    "message": "图片加载失败，点击重试",
+    "description": "图片读取失败且可重试"
+  },
+  "images.loading": {
+    "message": "图片加载中…",
+    "description": "图片正在读取"
+  },
+  "images.openLarge": {
+    "message": "查看大图",
+    "description": "缩略图的悬停提示"
+  },
+  "images.openAria": {
+    "message": "查看图片 $1",
+    "description": "缩略图的无障碍标签（$1 图片名）"
+  },
+  "images.previewAria": {
+    "message": "图片预览",
+    "description": "大图预览对话框的无障碍标签"
+  },
+  "images.closeAria": {
+    "message": "关闭预览",
+    "description": "关闭大图预览"
   }
 }

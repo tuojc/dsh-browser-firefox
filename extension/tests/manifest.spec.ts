@@ -126,7 +126,9 @@ describe('manifest.example.json 自洽性（CI 无个人 manifest 也要跑）',
 
   it('manifest 文案走 _locales 本地化，且每个占位符都有译文', () => {
     // 硬编码的中文文案会让英文用户在 about:addons 与 AMO 列表里看到中文。
-    expect(example.default_locale).toBe('zh_CN')
+    // en, not zh_CN: a language without a bundle must fall back to English,
+    // otherwise every non-Chinese user sees a Chinese panel.
+    expect(example.default_locale).toBe('en')
     const referenced = [
       example.name,
       example.description,

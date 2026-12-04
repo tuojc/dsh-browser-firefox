@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { t } from './i18n.ts'
 import type { PendingQuestion, QuestionItem } from './events.ts'
 import {
   answersForQuestion,
@@ -33,8 +34,8 @@ export function QuestionCard({
       <header className="question-heading">
         <span className="question-mark" aria-hidden="true">?</span>
         <div>
-          <span className="eyebrow">等待你的回答</span>
-          <h2 id="question-card-title">助手需要你确认</h2>
+          <span className="eyebrow">{t('question.eyebrow')}</span>
+          <h2 id="question-card-title">{t('question.title')}</h2>
         </div>
       </header>
       <div className="question-list">
@@ -52,9 +53,9 @@ export function QuestionCard({
         ))}
       </div>
       <div className="question-actions">
-        <button className="secondary" onClick={onDismiss} disabled={submitting}>放弃</button>
+        <button className="secondary" onClick={onDismiss} disabled={submitting}>{t('question.dismiss')}</button>
         <button className="primary" onClick={() => { if (answers !== null) onAnswer(answers) }} disabled={submitting || answers === null}>
-          {submitting ? '回答中…' : '回答'}
+          {submitting ? t('question.submitting') : t('question.answer')}
         </button>
       </div>
     </section>
@@ -117,8 +118,8 @@ function QuestionItemView({
         className="question-custom"
         type="text"
         value={draft.custom}
-        placeholder={hasOptions ? '或输入其他答案' : '输入你的答案'}
-        aria-label="输入你的答案"
+        placeholder={hasOptions ? t('question.customWithOptions') : t('question.customOnly')}
+        aria-label={t('question.customAria')}
         onChange={(event) => { onCustom(event.target.value) }}
       />
     </fieldset>
