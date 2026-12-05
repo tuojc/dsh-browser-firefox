@@ -445,11 +445,11 @@ const COMPARED_SEGMENTS = 3
  * fix that only touches the extension should not force a plugin release, yet a
  * plain equality check would flag the pair as mismatched and put a banner in the
  * sidebar. The convention is therefore a fourth, per-component segment —
- * `0.5.5` for a joint release, `0.5.5.1` for an extension-only follow-up — and
+ * `0.5.6` for a joint release, `0.5.6.1` for an extension-only follow-up — and
  * this function compares only the first three segments.
  *
  * A version with fewer than three segments is compared strictly: `0.5` is not a
- * prefix of `0.5.5` for this purpose, because a two-segment version does not say
+ * prefix of `0.5.6` for this purpose, because a two-segment version does not say
  * which patch line it belongs to, and treating it as a prefix would silently
  * accept a genuinely different build.
  *
