@@ -2,16 +2,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   DEFAULT_IMAGE_LIMITS,
-  MAX_TEXT_ATTACHMENT_CHARS,
+  fileRefsFromBlocks,
   ImageInputError,
-  isTextAttachable,
-  renderTextAttachment,
+  readDraftFile,
+  readFileBase64,
   toImageContent,
   validateImageBasics,
   validateImageDimensions,
   type DraftImage,
-  type DraftText,
 } from '../src/panel/attachments.ts'
+import { MAX_FILE_ATTACHMENT_BYTES } from 'dsh-browser-firefox/src/protocol.ts'
 import { clearMessages, useChineseMessages } from './helpers/zh-messages.ts'
 
 const { maxImageBytes, maxImageDimension } = DEFAULT_IMAGE_LIMITS
@@ -57,40 +57,38 @@ describe('toImageContent', () => {
   })
 })
 
-describe('isTextAttachable', () => {
-  it('accepts text mimes, json/xml, and known code extensions', () => {
-    expect(isTextAttachable('notes', 'text/plain')).toBe(true)
-    expect(isTextAttachable('data.bin', 'application/json')).toBe(true)
-    expect(isTextAttachable('main.ts', 'application/octet-stream')).toBe(true)
-    expect(isTextAttachable('log.yaml', '')).toBe(true)
+describe('file drafts', () => {
+  it('keeps the original File without reading its text', () => {
+    const file = new File(['hello'], 'a.md', { type: 'text/markdown' })
+    const draft = readDraftFile(file)
+    expect(draft.kind).toBe('file')
+    expect(draft.name).toBe('a.md')
+    expect(draft.file).toBe(file)
   })
 
-  it('rejects binaries and unknown types', () => {
-    expect(isTextAttachable('a.pdf', 'application/pdf')).toBe(false)
-    expect(isTextAttachable('archive.zip', 'application/zip')).toBe(false)
-    expect(isTextAttachable('noext', '')).toBe(false)
+  it('accepts arbitrary file types and rejects only oversized files', () => {
+    for (const [name, type] of [
+      ['archive.zip', 'application/zip'],
+      ['old.doc', 'application/msword'],
+      ['noext', ''],
+    ] as const) {
+      expect(() => readDraftFile(new File(['x'], name, { type }))).not.toThrow()
+    }
+    const oversized = new File([new Uint8Array(MAX_FILE_ATTACHMENT_BYTES + 1)], 'big.pdf', { type: 'application/pdf' })
+    expect(() => readDraftFile(oversized)).toThrow(/上限/)
   })
-})
 
-describe('renderTextAttachment', () => {
-  it('renders a fenced block with the file name', () => {
-    const draft: DraftText = { kind: 'text', id: 'x', name: 'a.md', text: 'hello', truncated: 0 }
-    expect(renderTextAttachment(draft)).toBe('\n\n附件 a.md：\n```\nhello\n```')
+  it('returns base64 bytes for staging', async () => {
+    const data = await readFileBase64(new File(['hello'], 'a.txt', { type: 'text/plain' }))
+    expect(Buffer.from(data, 'base64').toString()).toBe('hello')
   })
 
-  it('marks truncation', () => {
-    const draft: DraftText = { kind: 'text', id: 'x', name: 'big.log', text: 'partial', truncated: 123 }
-    expect(renderTextAttachment(draft)).toContain('已截断 123 字符')
-  })
-})
-
-describe('readDraftText size cap', () => {
-  it('truncates beyond the character cap', async () => {
-    const { readDraftText } = await import('../src/panel/attachments.ts')
-    const big = new File(['x'.repeat(MAX_TEXT_ATTACHMENT_CHARS + 500)], 'big.txt', { type: 'text/plain' })
-    const draft = await readDraftText(big)
-    expect(draft.text.length).toBe(MAX_TEXT_ATTACHMENT_CHARS)
-    expect(draft.truncated).toBe(500)
+  it('extracts file blocks from history without trusting malformed values', () => {
+    expect(fileRefsFromBlocks([
+      { type: 'file', attachment: { attachmentId: 'sha256:abc', name: 'a.pdf', bytes: 10 } },
+      { type: 'file', attachment: { attachmentId: 1, name: 'bad' } },
+      { type: 'text', text: 'ignored' },
+    ])).toEqual([{ attachmentId: 'sha256:abc', name: 'a.pdf', bytes: 10 }])
   })
 })
 

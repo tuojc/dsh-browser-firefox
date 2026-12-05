@@ -1,4 +1,19 @@
 {
+  "composer.dropFiles": {
+    "message": "Release to add attachments"
+  },
+  "composer.readingAttachments": {
+    "message": "Reading attachments…"
+  },
+  "att.uploadFailed": {
+    "message": "Could not upload the attachment: $1"
+  },
+  "msg.filesAria": {
+    "message": "Attached files"
+  },
+  "err.unsupportedDrop": {
+    "message": "Please drop files. Folders or this type of dragged content are not supported."
+  },
   "extensionName": {
     "message": "dsh Browser Assistant",
     "description": "Add-on name shown in the toolbar, about:addons, and the AMO listing title."
@@ -291,10 +306,6 @@
     "message": "Could not decode the image",
     "description": "图片无法解码为位图"
   },
-  "att.unsupportedFile": {
-    "message": "Unsupported file type $1 (text attachments accept txt/md/json/log/csv and source files)",
-    "description": "文本附件类型不支持"
-  },
   "att.fileReadFailed": {
     "message": "Could not read the file",
     "description": "FileReader 读取文本失败"
@@ -302,14 +313,6 @@
   "att.unnamedFile": {
     "message": "untitled.txt",
     "description": "没有文件名的文本附件"
-  },
-  "att.truncatedNote": {
-    "message": " (truncated by $1 characters)",
-    "description": "文本附件被截断的说明"
-  },
-  "att.fenced": {
-    "message": "\n\nAttachment $1$2:\n```\n$3\n```",
-    "description": "文本附件拼入消息的围栏格式（$1 名称，$2 截断说明，$3 内容）"
   },
   "tool.browser_snapshot": {
     "message": "Read the page",
@@ -704,7 +707,7 @@
     "description": "附件按钮"
   },
   "composer.addAttachmentTitle": {
-    "message": "Add an attachment (image or text file; pasting works too)",
+    "message": "Add an attachment (any file; DSH decides what it can read; pasting works too)",
     "description": "附件按钮提示"
   },
   "composer.permissionAria": {
@@ -742,5 +745,9 @@
   "bg.notConnected": {
     "message": "Not connected to dsh (check the address and token in settings)",
     "description": "面板可见：桥不可用"
+  },
+  "att.documentTooLarge": {
+    "message": "The document exceeds the $1 limit",
+    "description": "附件大小提示"
   }
 }

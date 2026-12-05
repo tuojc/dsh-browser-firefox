@@ -1,15 +1,16 @@
 /**
- * 附件草稿：回形针菜单添加的图片/文本文件，随 session/prompt 的 content
- * 一起发送（图片走宿主多模态块，文本 fenced 拼入消息文本）。
+ * 附件草稿：图片走宿主多模态块，其他文件原样上传给 DSH 并生成 file
+ * content 块。扩展不再读取或解析文档正文。
  *
- * 纯校验逻辑不依赖 DOM；readDraftImage/readDraftText 用 FileReader/Image
- * （panel 侧调用）。
+ * 纯校验逻辑不依赖 DOM；readDraftImage 用 FileReader/Image，文件草稿只
+ * 保留原始 File（panel 侧调用）。
  *
  * @module
  */
 
 import { isRecord } from './json.ts'
 import { t } from './i18n.ts'
+import { MAX_FILE_ATTACHMENT_BYTES } from 'dsh-browser-firefox/src/protocol.ts'
 
 export const IMAGE_MEDIA_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const
 export type ImageMediaType = typeof IMAGE_MEDIA_TYPES[number]
@@ -39,9 +40,6 @@ export const DEFAULT_IMAGE_LIMITS: ImageAttachmentLimits = {
 
 /** 每条消息的附件合计上限（图片+文本，本地 UX 限制）。 */
 export const MAX_ATTACHMENTS_PER_MESSAGE = 4
-/** 文本附件上限（超出截断并在内容里标注）。 */
-export const MAX_TEXT_ATTACHMENT_CHARS = 20_000
-
 /** 历史消息里图片块的持久化引用（session/attachment 回读字节）。 */
 export interface ImageAttachmentRefView {
   attachmentId: string
@@ -52,12 +50,12 @@ export interface ImageAttachmentRefView {
   name?: string
 }
 
-/** 可作为文本附件读取的扩展名（mime 不可靠时用文件名兜底）。 */
-const TEXT_FILE_EXTENSIONS = new Set([
-  'txt', 'md', 'markdown', 'json', 'jsonl', 'log', 'csv', 'tsv', 'xml', 'yaml', 'yml',
-  'toml', 'ini', 'cfg', 'conf', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'cjs', 'py', 'sh',
-  'css', 'html', 'htm', 'sql', 'diff', 'patch',
-])
+/** 历史消息里文件块的持久化引用（只显示文件名和大小）。 */
+export interface FileAttachmentRefView {
+  attachmentId: string
+  name: string
+  bytes?: number
+}
 
 export interface DraftImage {
   kind: 'image'
@@ -71,17 +69,15 @@ export interface DraftImage {
   name?: string
 }
 
-export interface DraftText {
-  kind: 'text'
+export interface DraftFile {
+  kind: 'file'
   id: string
   name: string
-  /** 文件文本（可能已截断）。 */
-  text: string
-  /** 截断掉的字符数（0 = 完整）。 */
-  truncated: number
+  /** 原始文件，发送时交给 DSH；不读取正文。 */
+  file: File
 }
 
-export type Draft = DraftImage | DraftText
+export type Draft = DraftImage | DraftFile
 
 export class ImageInputError extends Error {
   constructor(message: string) {
@@ -160,32 +156,16 @@ export async function readDraftImage(file: File, limits: ImageAttachmentLimits =
   }
 }
 
-/** 判断一个文件能否按文本附件读取（mime 或扩展名命中其一）。 */
-export function isTextAttachable(name: string, mediaType: string): boolean {
-  if (mediaType.startsWith('text/')) return true
-  if (mediaType === 'application/json' || mediaType === 'application/xml') return true
-  const ext = name.includes('.') ? name.split('.').pop()!.toLowerCase() : ''
-  return TEXT_FILE_EXTENSIONS.has(ext)
-}
-
-/** 从 File 读取文本草稿（超长截断并记录截断量）。 */
-export async function readDraftText(file: File): Promise<DraftText> {
-  if (!isTextAttachable(file.name, file.type)) {
-    throw new ImageInputError(t('att.unsupportedFile', [file.type || file.name]))
+/** 非图片附件只保留原始 File，发送时上传给 DSH。 */
+export function readDraftFile(file: File): DraftFile {
+  if (file.size > MAX_FILE_ATTACHMENT_BYTES) {
+    throw new ImageInputError(t('att.documentTooLarge', [formatBytes(MAX_FILE_ATTACHMENT_BYTES)]))
   }
-  const text = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result))
-    reader.onerror = () => { reject(new ImageInputError(t('att.fileReadFailed'))) }
-    reader.readAsText(file)
-  })
-  const truncated = Math.max(0, text.length - MAX_TEXT_ATTACHMENT_CHARS)
   return {
-    kind: 'text',
+    kind: 'file',
     id: crypto.randomUUID(),
     name: file.name === '' ? t('att.unnamedFile') : file.name,
-    text: truncated > 0 ? text.slice(0, MAX_TEXT_ATTACHMENT_CHARS) : text,
-    truncated,
+    file,
   }
 }
 
@@ -199,16 +179,25 @@ export function toImageContent(draft: DraftImage): { type: 'image'; mediaType: I
   }
 }
 
-/** 文本附件渲染为 fenced block（拼入消息文本；标注文件名与截断）。 */
-export function renderTextAttachment(draft: DraftText): string {
-  const note = draft.truncated > 0 ? t('att.truncatedNote', [String(draft.truncated)]) : ''
-  return t('att.fenced', [draft.name, note, draft.text])
+/** 读取原始文件字节为 base64；发送时交给插件暂存，不在扩展内解析。 */
+export function readFileBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const value = String(reader.result)
+      const comma = value.indexOf(',')
+      if (comma === -1) reject(new ImageInputError(t('att.fileReadFailed')))
+      else resolve(value.slice(comma + 1))
+    }
+    reader.onerror = () => { reject(new ImageInputError(t('att.fileReadFailed'))) }
+    reader.readAsDataURL(file)
+  })
 }
 
-/** 把一个 File 读成草稿（图片或文本，按类型分流）。 */
+/** 把一个 File 读成草稿（图片内联，其他文件保留原样等待上传）。 */
 export async function readDraft(file: File, limits: ImageAttachmentLimits = DEFAULT_IMAGE_LIMITS): Promise<Draft> {
   if ((IMAGE_MEDIA_TYPES as readonly string[]).includes(file.type)) return readDraftImage(file, limits)
-  return readDraftText(file)
+  return readDraftFile(file)
 }
 
 // ---- 宿主投影与历史图片 ----
@@ -271,6 +260,23 @@ export function imageRefsFromBlocks(blocks: unknown): ImageAttachmentRefView[] {
     if (attachment !== undefined) images.push(attachment)
   }
   return images
+}
+
+/** 提取历史消息里的 file 块；只信任字符串 id/name 和有限字节数。 */
+export function fileRefsFromBlocks(blocks: unknown): FileAttachmentRefView[] {
+  if (!Array.isArray(blocks)) return []
+  const files: FileAttachmentRefView[] = []
+  for (const block of blocks) {
+    if (!isRecord(block) || block.type !== 'file') continue
+    const attachment = block.attachment
+    if (!isRecord(attachment) || typeof attachment.attachmentId !== 'string' || typeof attachment.name !== 'string') continue
+    files.push({
+      attachmentId: attachment.attachmentId,
+      name: attachment.name,
+      ...(isPositiveInteger(attachment.bytes) ? { bytes: attachment.bytes } : {}),
+    })
+  }
+  return files
 }
 
 /** 校验 session/attachment 响应后再放进 img src（防串图/防注入）。 */

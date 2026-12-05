@@ -117,6 +117,11 @@ describe('manifest.example.json 自洽性（CI 无个人 manifest 也要跑）',
     }
     // AMO 更新检查（background fetch）需要该源，否则被 CSP 拦掉
     expect(csp).toContain('https://addons.mozilla.org')
+    // 附件由 DSH 处理，扩展页面不再需要 worker；也不允许远程脚本或 eval。
+    expect(csp).toContain("connect-src 'self'")
+    expect(csp).not.toContain('worker-src')
+    expect(csp).not.toContain('unsafe-eval')
+    expect(csp).not.toContain('cdn.jsdelivr.net')
   })
 
   it('版本与 package.json 同步，gecko.id 仍是模板占位', () => {

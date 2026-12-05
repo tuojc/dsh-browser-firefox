@@ -120,6 +120,9 @@ export interface BridgeCaps {
   panelPresence?: boolean
 }
 
+/** Largest raw attachment the bridge accepts for verbatim DSH staging (20 MiB). */
+export const MAX_FILE_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
 /** One Remote failure as plain wire data (RemoteError's message is non-enumerable, so it is restated explicitly). */
 export interface RemoteWireFailure {
   code: string

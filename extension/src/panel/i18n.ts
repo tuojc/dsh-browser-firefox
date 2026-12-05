@@ -19,6 +19,11 @@
  * 这里显式列出是为了让 `t()` 有类型约束（拼错的键名无法通过编译）。
  */
 export const MESSAGE_KEYS = [
+  'composer.dropFiles',
+  'composer.readingAttachments',
+  'att.uploadFailed',
+  'msg.filesAria',
+  'err.unsupportedDrop',
   'extensionName',
   'extensionDescription',
   'actionTitle',
@@ -92,11 +97,8 @@ export const MESSAGE_KEYS = [
   'att.imageReadFailed',
   'att.imageEncodeFailed',
   'att.imageDecodeFailed',
-  'att.unsupportedFile',
   'att.fileReadFailed',
   'att.unnamedFile',
-  'att.truncatedNote',
-  'att.fenced',
   'tool.browser_snapshot',
   'tool.browser_click',
   'tool.browser_type',
@@ -205,6 +207,7 @@ export const MESSAGE_KEYS = [
   'bg.deny.action',
   'bg.deny.reason',
   'bg.notConnected',
+  'att.documentTooLarge',
 ] as const
 
 /** One known interface-copy key. */

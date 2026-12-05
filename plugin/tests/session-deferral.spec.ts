@@ -65,6 +65,20 @@ describe('withSessionDeferral', () => {
     expect(calls[1]).toEqual({ method: 'session/prompt', args: PROMPT_ARGS(id) })
   })
 
+  it('materializes a provisional session before an attachment upload', async () => {
+    const { dispatch, calls } = dispatchHarness()
+    const wrapped = withSessionDeferral(dispatch, true)
+    const created = await wrapped('session/create', { request: { cwd: '/work' } }, SIGNAL)
+    if (!created.ok) throw new Error('unreachable: provisional create must succeed')
+    const id = (created.value as { sessionId: string }).sessionId
+
+    expect(await wrapped.materialize(id, SIGNAL)).toEqual({ ok: true, value: { sessionId: id } })
+    expect(calls).toEqual([{ method: 'session/create', args: { request: { cwd: '/work', sessionId: id } } }])
+
+    await wrapped('session/prompt', PROMPT_ARGS(id), SIGNAL)
+    expect(calls[1]).toEqual({ method: 'session/prompt', args: PROMPT_ARGS(id) })
+  })
+
   it('passes prompts for unknown sessions through untouched', async () => {
     const { dispatch, calls } = dispatchHarness()
     const wrapped = withSessionDeferral(dispatch, true)

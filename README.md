@@ -116,7 +116,7 @@ The shield button in the composer picks the permission level — Locked (hands o
 
 ### Attachments
 
-The paperclip button in the composer adds images (through the host's multimodal channel; count and size limits follow the host projection) or text files (fenced into the message), and pasting works too. Images in message history are read back through `session/attachment`, and clicking one enlarges it.
+The paperclip button in the composer adds images (through the host's multimodal channel; count and size limits follow the host projection) and **any other file**. Non-image files are uploaded verbatim to the local DSH host and referenced by a prompt receipt; DSH's own tools and skills decide whether and how to read them, including Office/PDF rendering and images inside documents. The extension does not parse documents or inline their text, so attachments stay compact cards. Files are capped at 20 MiB. Pasting works too. Images in message history are read back through `session/attachment`, and clicking one enlarges it.
 
 ### Silent background operation
 
@@ -170,7 +170,7 @@ sidebar panel (React) ◄─port─► background script ◄─WS─► dsh brid
 
 ## Building from source
 
-Requires Node.js `>=20`, pnpm 11.x, and Firefox `>=140` (tab groups need it).
+Requires Node.js `>=26.12.1`, pnpm 11.x, and Firefox `>=140` (tab groups need it).
 
 > **After cloning**, run `cp extension/manifest.example.json extension/manifest.json` and change its `gecko.id` to a unique address of your own (AMO signing needs it; the repository never contains a personal manifest).
 

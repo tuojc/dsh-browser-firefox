@@ -43,6 +43,7 @@ import { withSessionDeferral } from './session-deferral.ts'
 import { withSessionWorkspace, type RpcDispatch } from './session-workspace.ts'
 import { resolveToken } from './token.ts'
 import { createGatewayPeer } from './gateway-peer.ts'
+import { stageBridgeFile, type HostFileUploads } from './file-stage.ts'
 import { ExtensionSessionRegistry, FollowedSessions, SessionActivity, resolveInteractionOwnership, type DelegateReason } from './extension-sessions.ts'
 import { asQuestionAnswerArgs, QuestionBridge } from './questions.ts'
 import { ApprovalBridge, asApprovalDecisionArgs } from './approvals.ts'
@@ -344,6 +345,20 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       return parsed === undefined
         ? { accepted: false, reason: 'bad-decision' }
         : approvals.decide(parsed)
+    },
+    stageFile: async (args, signal) => {
+      const request = args.request
+      const sessionId = typeof request === 'object' && request !== null && !Array.isArray(request)
+        ? (request as Record<string, unknown>).sessionId
+        : undefined
+      if (typeof sessionId === 'string' && sessionId !== '') {
+        // A session opened but never prompted is provisional; file uploads need
+        // the real Agent before the receipt can be minted.
+        const materialized = await dispatchRpc.materialize(sessionId, signal)
+        if (!materialized.ok) throw new Error(materialized.error.message)
+      }
+      const uploads = (ctx as unknown as { get(name: string): HostFileUploads | undefined }).get('fileUploads')
+      return stageBridgeFile(args, signal, uploads)
     },
     onConnectionLost: () => {
       questions.delegateAll()

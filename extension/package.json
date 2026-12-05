@@ -1,11 +1,14 @@
 {
   "name": "dsh-browser-extension",
-  "description": "Chrome MV3 extension: sidebar chat with a local dsh instance and text-only read/operate of the active page through the dsh browser bridge",
-  "version": "0.5.5",
+  "description": "Firefox MV3 extension: sidebar chat with a local dsh instance, file attachments delegated to dsh, and browser control through the dsh bridge",
+  "version": "0.5.5.1",
   "author": "Yuxiang Lin",
   "license": "MIT",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=26.12.1"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs --watch",
@@ -19,11 +22,11 @@
     "react-dom": "^18.3.1"
   },
   "devDependencies": {
-    "dsh-browser-firefox": "workspace:^",
     "@types/chrome": "^0.0.268",
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@vitejs/plugin-react": "^4.3.1",
+    "dsh-browser-firefox": "workspace:^",
     "jsdom": "^26.1.0",
     "typescript": "^5.6.2",
     "vite": "^6.0.0",

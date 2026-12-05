@@ -280,6 +280,17 @@ describe('image rows', () => {
   })
 })
 
+describe('file rows', () => {
+  it('carries durable file refs and does not inline document text', () => {
+    const attachment = { attachmentId: 'sha256:abc', name: 'slides.pptx', bytes: 1024 }
+    const row = rowFromEvent(ev('user/message', {
+      source: { kind: 'user' },
+      content: [{ type: 'file', attachment }],
+    }))
+    expect(row).toEqual({ seq: 0, kind: 'user', text: '', files: [attachment] })
+  })
+})
+
 describe('approval frame parsing', () => {
   it('maps approval.requested onto a pending approval', async () => {
     const { pendingApprovalFromFrame } = await import('../src/panel/events.ts')

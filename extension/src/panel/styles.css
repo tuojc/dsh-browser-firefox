@@ -877,6 +877,7 @@ textarea:focus-visible {
 }
 
 .composer-box {
+  position: relative;
   overflow: hidden;
   border: 1px solid var(--line-strong);
   border-radius: 17px;
@@ -888,6 +889,26 @@ textarea:focus-visible {
 .composer-box:focus-within {
   border-color: #aebcff;
   box-shadow: 0 0 0 3px rgba(77, 107, 254, 0.1), var(--shadow);
+}
+
+/* 拖放提示贴在底部按钮行，不覆盖正文且不改变输入框高度。 */
+.composer-box.file-drag-active {
+  border-color: #7b91ff;
+  background: var(--canvas-deep);
+}
+
+.file-drop-hint {
+  position: absolute;
+  bottom: 8px;
+  left: 12px;
+  max-width: calc(100% - 125px);
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 11px;
+  pointer-events: none;
+  z-index: 1;
 }
 
 .composer textarea {
@@ -909,6 +930,11 @@ textarea:focus-visible {
 .settings input::placeholder {
   color: var(--faint);
   opacity: 1;
+}
+
+/* 输入区由外框统一展示焦点，避免内部光环与附件卡片叠在一起。 */
+.composer textarea:focus-visible {
+  box-shadow: none;
 }
 
 .composer textarea:disabled {
@@ -1232,7 +1258,7 @@ textarea:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin: 6px 8px 0;
+  margin: 8px 8px 4px;
 }
 
 .image-chip {
@@ -1408,6 +1434,48 @@ textarea:focus-visible {
   background: var(--canvas-deep);
   color: var(--muted);
   cursor: pointer;
+  font-size: 10px;
+}
+
+/* ---- 原始文件附件卡（正文由 DSH 读取，界面不展开） ---- */
+.message-files {
+  display: flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.message-files.end {
+  justify-content: flex-end;
+}
+
+.message-file {
+  display: inline-flex;
+  max-width: 220px;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: 1px solid rgba(126, 139, 173, 0.24);
+  border-radius: 9px;
+  background: var(--canvas-deep);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.message-file-glyph {
+  flex: 0 0 auto;
+}
+
+.message-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.message-file-size {
+  flex: 0 0 auto;
+  color: var(--faint);
   font-size: 10px;
 }
 

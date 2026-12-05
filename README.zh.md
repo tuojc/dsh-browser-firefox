@@ -116,7 +116,7 @@ curl -s http://127.0.0.1:3080/ext/bridge-config
 
 ### 附件
 
-输入区回形针按钮添加图片（走宿主多模态通道，张数/尺寸等限制跟随宿主投影）或文本文件（fenced 拼入消息），也可直接粘贴；消息历史中的图片经 `session/attachment` 回读渲染，点击可放大。
+输入区回形针按钮可添加图片（走宿主多模态通道，张数/尺寸等限制跟随宿主投影），以及**其他任意文件**。非图片文件原样上传到本地 DSH，并通过 prompt receipt 引用；由 DSH 自己的工具和技能判断能否读取、如何读取，Office/PDF 渲染和文档中的图片也交给 DSH 处理。扩展不再解析文档，也不把正文拼进消息，附件只显示紧凑卡片。文件上限 20 MiB。也可直接粘贴；消息历史中的图片经 `session/attachment` 回读渲染，点击可放大。
 
 ### 后台静默操作
 
@@ -170,7 +170,7 @@ sidebar panel (React) ◄─port─► background script ◄─WS─► dsh brid
 
 ## 从源码构建
 
-前置要求：Node.js `>=20`、pnpm 11.x、Firefox `>=140`（标签页组需要）。
+前置要求：Node.js `>=26.12.1`、pnpm 11.x、Firefox `>=140`（标签页组需要）。
 
 > **从源码 clone 后**，先执行 `cp extension/manifest.example.json extension/manifest.json`，并把其中 `gecko.id` 改成你自己的唯一邮箱（提交 AMO 签名需要，仓库不含个人 manifest）。
 

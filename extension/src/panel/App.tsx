@@ -9,6 +9,7 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { t, type MessageKey } from './i18n.ts'
+import { droppedFiles, isFileDrag } from './file-drop.ts'
 import type { BridgeCaps } from 'dsh-browser-firefox/src/protocol.ts'
 import { sessionFollowArgs } from 'dsh-browser-firefox/src/session-follow.ts'
 import type { BridgeState } from '../background/bridge.ts'
@@ -19,13 +20,14 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   parseImageAttachmentLimits,
   readDraft,
-  renderTextAttachment,
+  readFileBase64,
   toImageContent,
   type Draft,
+  type DraftFile,
   type DraftImage,
   type ImageAttachmentLimits,
 } from './attachments.ts'
-import { imageErrorMessage } from './image-errors.ts'
+import { MessageFiles } from './MessageFiles.tsx'
 import { MessageImages } from './MessageImages.tsx'
 import { ModelPicker } from './ModelPicker.tsx'
 import {
@@ -283,6 +285,25 @@ export function App(): React.JSX.Element {
 
   /** 待发送的附件草稿（图片/文本）。 */
   const [drafts, setDrafts] = useState<Draft[]>([])
+  const draftsRef = useRef<Draft[]>([])
+  const pendingAttachments = useRef(0)
+  const [readingAttachments, setReadingAttachments] = useState(false)
+  const [draggingFiles, setDraggingFiles] = useState(false)
+  const dragDepth = useRef(0)
+
+  function resetFileDrag(): void {
+    dragDepth.current = 0
+    setDraggingFiles(false)
+  }
+
+  useEffect(() => {
+    window.addEventListener('blur', resetFileDrag)
+    window.addEventListener('dragend', resetFileDrag)
+    return () => {
+      window.removeEventListener('blur', resetFileDrag)
+      window.removeEventListener('dragend', resetFileDrag)
+    }
+  }, [])
   const [imageError, setImageError] = useState<string | null>(null)
   /** 宿主下发的图片限制（session/follow snapshot 投影；未到时用本地默认）。 */
   const [imageLimits, setImageLimits] = useState<ImageAttachmentLimits>(DEFAULT_IMAGE_LIMITS)
@@ -309,13 +330,22 @@ export function App(): React.JSX.Element {
   /** 盾牌审批浮层开关。 */
   const [permMenuOpen, setPermMenuOpen] = useState(false)
 
-  /** 粘贴/选择文件加入草稿（图片与文本文件分流，逐张校验，超限跳过并提示）。 */
+  /** 拖放、粘贴和选择文件共用入口，解析前同步预留名额。 */
   async function addAttachmentFiles(files: Iterable<File>): Promise<void> {
     setImageError(null)
-    for (const file of files) {
+    const candidates = [...files]
+    // 已有草稿和正在读取的文件都占用名额，避免并发入口先解析再丢弃。
+    const availableSlots = Math.max(0, MAX_ATTACHMENTS_PER_MESSAGE - draftsRef.current.length - pendingAttachments.current)
+    if (candidates.length > availableSlots) {
+      setImageError(t('err.tooManyAttachments', [String(MAX_ATTACHMENTS_PER_MESSAGE)]))
+    }
+    const accepted = candidates.slice(0, availableSlots)
+    pendingAttachments.current += accepted.length
+    setReadingAttachments(pendingAttachments.current > 0)
+    for (const file of accepted) {
       try {
         const draft = await readDraft(file, imageLimits)
-        setDrafts((prev) => {
+        const next = ((prev: Draft[]) => {
           if (prev.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
             setImageError(t('err.tooManyAttachments', [String(MAX_ATTACHMENTS_PER_MESSAGE)]))
             return prev
@@ -333,9 +363,14 @@ export function App(): React.JSX.Element {
             }
           }
           return [...prev, draft]
-        })
+        })(draftsRef.current)
+        draftsRef.current = next
+        setDrafts(next)
       } catch (cause) {
         setImageError(cause instanceof Error ? cause.message : t('err.attachmentRead'))
+      } finally {
+        pendingAttachments.current -= 1
+        setReadingAttachments(pendingAttachments.current > 0)
       }
     }
   }
@@ -671,7 +706,7 @@ export function App(): React.JSX.Element {
     }
     const row = rowFromEvent(event)
     if (row !== null) {
-      setRows((prev) => appendLiveRow(prev, row.kind, row.text, nextSeq(), row.images))
+      setRows((prev) => appendLiveRow(prev, row.kind, row.text, nextSeq(), row.images, row.files))
       if (row.kind === 'assistant') setWorking(false)
       return
     }
@@ -887,35 +922,49 @@ export function App(): React.JSX.Element {
     const rawText = (textOverride ?? input).trim()
     const pending = drafts
     // busy state 是异步的：连续回车可能都通过 state 检查——用 ref 同步锁。
-    if ((rawText === '' && pending.length === 0) || busy || sendingRef.current || sessionRef.current === null) return
+    if ((rawText === '' && pending.length === 0) || busy || sendingRef.current || pendingAttachments.current > 0 || sessionRef.current === null) return
     sendingRef.current = true
-    setInput('')
-    setDrafts([])
     setBusy(true)
     setWorking(true)
     setError(null)
-    // 文本附件 fenced 拼入消息文本；图片走多模态 content 块。
-    const textAttachments = pending.filter((d): d is Extract<Draft, { kind: 'text' }> => d.kind === 'text')
+    // 图片走多模态块；其他文件先上传给 DSH，再以 receipt 引用原文件。
+    const fileAttachments = pending.filter((d): d is DraftFile => d.kind === 'file')
     const imageAttachments = pending.filter((d): d is Extract<Draft, { kind: 'image' }> => d.kind === 'image')
-    const text = rawText + textAttachments.map(renderTextAttachment).join('')
     // 不渲染乐观行：live user/message 事件即时回显，避免同一消息出现两行。
+    let staging = true
     try {
+      const staged: { receiptId: string }[] = []
+      for (const draft of fileAttachments) {
+        const data = await readFileBase64(draft.file)
+        staged.push(await api.rpc<{ receiptId: string }>('bridge/stageFile', {
+          request: { sessionId: sessionRef.current, name: draft.file.name, data },
+        }))
+      }
+      staging = false
       await api.rpc('session/prompt', {
         request: {
           sessionId: sessionRef.current,
           requestId: crypto.randomUUID(),
           mode: 'queue',
-          content: [...imageAttachments.map(toImageContent), { type: 'text', text }],
+          content: [
+            ...imageAttachments.map(toImageContent),
+            ...staged.map((value) => ({ type: 'file' as const, receiptId: value.receiptId })),
+            { type: 'text', text: rawText },
+          ],
         },
       })
+      setInput('')
+      setDrafts([])
+      draftsRef.current = []
       // 首个 prompt 会物化 deferred 会话：若此前的 follow 已死（物化前必然
       // 失败），现在重开即可拿到含该消息的 snapshot 与后续 live 帧。
       if (followDeadRef.current && sessionRef.current !== null) openFollow(sessionRef.current)
       // deferred 会话物化后补发暂存的模型选择。
       await flushPendingModel()
     } catch (cause) {
-      // 附件相关失败（宿主权威拒绝）映射为可读文案；其余透传消息。
-      setError(imageErrorMessage(cause, imageLimits))
+      setError(staging
+        ? t('att.uploadFailed', [cause instanceof Error ? cause.message : String(cause)])
+        : cause instanceof Error ? cause.message : String(cause))
       setWorking(false)
     } finally {
       setBusy(false)
@@ -1051,7 +1100,10 @@ export function App(): React.JSX.Element {
   }
 
   return (
-    <div className="app">
+    <div className="app"
+      onDragOver={(e) => { if (isFileDrag(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none' } }}
+      onDrop={(e) => { if (isFileDrag(e.dataTransfer)) { e.preventDefault(); resetFileDrag() } }}
+    >
       <header className="topbar">
         <div className="brand">
           <span className="brand-mark"><img src={whaleUrl} alt="" /></span>
@@ -1148,6 +1200,9 @@ export function App(): React.JSX.Element {
                 align={row.kind === 'user' ? 'end' : 'start'}
               />
             )}
+            {row.files !== undefined && row.files.length > 0 && (
+              <MessageFiles files={row.files} align={row.kind === 'user' ? 'end' : 'start'} />
+            )}
             {row.kind === 'user' && <CopyButton text={row.text} />}
           </div>
         ))}
@@ -1191,9 +1246,36 @@ export function App(): React.JSX.Element {
           onDismiss={() => { void dismissQuestion(question) }}
         />
       )}
-      {error !== null && <div className="error">{error}</div>}
+      {error !== null && <div className="error" role="alert">{error}</div>}
       <footer className="composer">
-        <div className="composer-box">
+        <div className={`composer-box${draggingFiles ? ' file-drag-active' : ''}`}
+          onDragEnter={(e) => {
+            if (!isFileDrag(e.dataTransfer)) return
+            e.preventDefault()
+            dragDepth.current += 1
+            setDraggingFiles(true)
+          }}
+          onDragOver={(e) => {
+            if (!isFileDrag(e.dataTransfer)) return
+            e.preventDefault()
+            e.stopPropagation()
+            e.dataTransfer.dropEffect = 'copy'
+          }}
+          onDragLeave={() => {
+            dragDepth.current = Math.max(0, dragDepth.current - 1)
+            if (dragDepth.current === 0) setDraggingFiles(false)
+          }}
+          onDrop={(e) => {
+            if (!isFileDrag(e.dataTransfer)) return
+            e.preventDefault()
+            e.stopPropagation()
+            resetFileDrag()
+            const result = droppedFiles(e.dataTransfer)
+            if (result.files.length > 0) void addAttachmentFiles(result.files)
+            if (result.unsupported) setImageError(t('err.unsupportedDrop'))
+          }}
+        >
+          {draggingFiles && <div className="file-drop-hint">{t('composer.dropFiles')}</div>}
           {drafts.length > 0 && (
             <div className="image-chips">
               {drafts.map((draft) => (
@@ -1201,7 +1283,10 @@ export function App(): React.JSX.Element {
                   {draft.kind === 'image'
                     ? <img src={`data:${draft.mediaType};base64,${draft.data}`} alt={draft.name ?? t('draft.imageAlt')} />
                     : <span className="file-chip-name" title={draft.name}>📄 {draft.name}</span>}
-                  <button className="chip-close" onClick={() => setDrafts((prev) => prev.filter((d) => d.id !== draft.id))} aria-label={t('draft.remove')}>×</button>
+                  <button className="chip-close" onClick={() => {
+                    draftsRef.current = draftsRef.current.filter((d) => d.id !== draft.id)
+                    setDrafts(draftsRef.current)
+                  }} aria-label={t('draft.remove')}>×</button>
                 </span>
               ))}
             </div>
@@ -1229,11 +1314,11 @@ export function App(): React.JSX.Element {
             rows={2}
           />
           <div className="composer-actions">
-            <span>{t('composer.hint')}</span>
+            <span role="status">{readingAttachments ? t('composer.readingAttachments') : t('composer.hint')}</span>
             <div className="composer-buttons">
               <label className="icon-button" aria-label={t('composer.addAttachment')} title={t('composer.addAttachmentTitle')}>
                 <PaperclipIcon />
-                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif,.txt,.md,.markdown,.json,.jsonl,.log,.csv,.tsv,.xml,.yaml,.yml,.toml,.ini,.ts,.tsx,.js,.jsx,.py,.sh,.css,.html,.sql,.diff,.patch,text/*" multiple hidden
+                <input type="file" multiple hidden
                   onChange={(e) => {
                     const files = [...(e.target.files ?? [])]
                     e.target.value = ''
@@ -1256,7 +1341,7 @@ export function App(): React.JSX.Element {
               {working ? (
                 <button className="stop" onClick={() => { void cancelTurn() }} aria-label={t('composer.stop')} title={t('composer.stopTitle')}>■</button>
               ) : (
-                <button onClick={() => void send()} disabled={state !== 'connected' || busy || (input.trim() === '' && drafts.length === 0)} aria-label={t('composer.send')}><SendIcon /></button>
+                <button onClick={() => void send()} disabled={state !== 'connected' || busy || readingAttachments || (input.trim() === '' && drafts.length === 0)} aria-label={t('composer.send')}><SendIcon /></button>
               )}
             </div>
           </div>

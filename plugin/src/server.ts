@@ -77,6 +77,7 @@ export const PRIVILEGED_METHODS = new Set(DENIED_METHODS)
 
 /** Session mutations whose WebSocket arrival order is behaviorally significant. */
 const ORDERED_SESSION_METHODS = new Set([
+  'bridge/stageFile',
   'session/prompt',
   'session/cancel',
 ])
@@ -210,6 +211,11 @@ export interface BridgeServerDeps {
    * value `{accepted: true} | {accepted: false, reason}`.
    */
   answerApproval: (args: Record<string, unknown>) => unknown
+  /**
+   * Plugin-local endpoint `bridge/stageFile`: store one attachment verbatim
+   * through the host file-upload service and return its prompt receipt.
+   */
+  stageFile: (args: Record<string, unknown>, signal: AbortSignal) => Promise<unknown>
   /**
    * A `session/follow` stream opened (`open: true`) or ended (`open: false`)
    * for a session: the sidebar is displaying that session while the stream
@@ -654,6 +660,20 @@ export class BridgeServer {
     }
     if (frame.method === 'bridge/approvalDecision') {
       sendFrame(conn.ws, { t: 'rpc.result', id: frame.id, ok: true, value: this.deps.answerApproval(frame.args) })
+      return
+    }
+    if (frame.method === 'bridge/stageFile') {
+      try {
+        const value = await this.deps.stageFile(frame.args, conn.abort.signal)
+        sendFrame(conn.ws, { t: 'rpc.result', id: frame.id, ok: true, value })
+      } catch (error: unknown) {
+        sendFrame(conn.ws, {
+          t: 'rpc.result',
+          id: frame.id,
+          ok: false,
+          error: { code: 'stage-file-failed', message: error instanceof Error ? error.message : String(error) },
+        })
+      }
       return
     }
     try {

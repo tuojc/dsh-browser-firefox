@@ -1,4 +1,19 @@
 {
+  "composer.dropFiles": {
+    "message": "松开以添加附件"
+  },
+  "composer.readingAttachments": {
+    "message": "正在读取附件…"
+  },
+  "att.uploadFailed": {
+    "message": "附件上传失败：$1"
+  },
+  "msg.filesAria": {
+    "message": "附件文件"
+  },
+  "err.unsupportedDrop": {
+    "message": "请拖入文件，不支持文件夹或此类拖动内容。"
+  },
   "extensionName": {
     "message": "dsh 浏览器助手",
     "description": "工具栏、about:addons 与 AMO 列表标题显示的附加组件名称。"
@@ -291,10 +306,6 @@
     "message": "图片解码失败",
     "description": "图片无法解码为位图"
   },
-  "att.unsupportedFile": {
-    "message": "不支持的文件类型 $1（文本附件支持 txt/md/json/log/csv/代码文件等）",
-    "description": "文本附件类型不支持"
-  },
   "att.fileReadFailed": {
     "message": "文件读取失败",
     "description": "FileReader 读取文本失败"
@@ -302,14 +313,6 @@
   "att.unnamedFile": {
     "message": "未命名.txt",
     "description": "没有文件名的文本附件"
-  },
-  "att.truncatedNote": {
-    "message": "（已截断 $1 字符）",
-    "description": "文本附件被截断的说明"
-  },
-  "att.fenced": {
-    "message": "\n\n附件 $1$2：\n```\n$3\n```",
-    "description": "文本附件拼入消息的围栏格式（$1 名称，$2 截断说明，$3 内容）"
   },
   "tool.browser_snapshot": {
     "message": "读取页面",
@@ -704,7 +707,7 @@
     "description": "附件按钮"
   },
   "composer.addAttachmentTitle": {
-    "message": "添加附件（图片或文本文件，也可直接粘贴）",
+    "message": "添加附件（任意文件，由 DSH 判断能否读取；也可直接粘贴）",
     "description": "附件按钮提示"
   },
   "composer.permissionAria": {
@@ -742,5 +745,9 @@
   "bg.notConnected": {
     "message": "未连接 dsh（请检查设置中的地址与 token）",
     "description": "面板可见：桥不可用"
+  },
+  "att.documentTooLarge": {
+    "message": "文档超过 $1 上限",
+    "description": "附件大小提示"
   }
 }

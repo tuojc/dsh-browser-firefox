@@ -9,7 +9,7 @@
 
 import type { QuestionItem, QuestionOption, ServerFrame } from 'dsh-browser-firefox/src/protocol.ts'
 import { t, type MessageKey } from './i18n.ts'
-import { imageRefsFromBlocks, type ImageAttachmentRefView } from './attachments.ts'
+import { fileRefsFromBlocks, imageRefsFromBlocks, type FileAttachmentRefView, type ImageAttachmentRefView } from './attachments.ts'
 import { isRecord } from './json.ts'
 
 /** One rendered conversation row. */
@@ -19,6 +19,8 @@ export interface Row {
   text: string
   /** Durable image attachments on this message (rendered by MessageImages). */
   images?: ImageAttachmentRefView[]
+  /** Verbatim files uploaded to DSH (rendered as compact cards). */
+  files?: FileAttachmentRefView[]
   status?: 'running' | 'complete'
 }
 
@@ -77,17 +79,31 @@ export function rowFromEvent(event: SessionEventView): Row | null {
       if (source?.kind !== 'user') return null
       const text = textFromBlocks(event.data?.content)
       const images = imageRefsFromBlocks(event.data?.content)
+      const files = fileRefsFromBlocks(event.data?.content)
       // 纯图片消息（无文本）也要渲染图片行。
-      if (text.trim() === '' && images.length === 0) return null
-      return { seq: 0, kind: 'user', text, ...(images.length > 0 ? { images } : {}) }
+      if (text.trim() === '' && images.length === 0 && files.length === 0) return null
+      return {
+        seq: 0,
+        kind: 'user',
+        text,
+        ...(images.length > 0 ? { images } : {}),
+        ...(files.length > 0 ? { files } : {}),
+      }
     }
     case 'assistant/message': {
       // 工具调用也会产生 assistant/message，但其 content 可能只有 tool_use
       // 等非文本块。不要为这种中间事件渲染一个空的 AI 气泡。
       const text = textFromBlocks(event.data?.message?.content)
       const images = imageRefsFromBlocks(event.data?.message?.content)
-      if (text.trim() === '' && images.length === 0) return null
-      return { seq: 0, kind: 'assistant', text, ...(images.length > 0 ? { images } : {}) }
+      const files = fileRefsFromBlocks(event.data?.message?.content)
+      if (text.trim() === '' && images.length === 0 && files.length === 0) return null
+      return {
+        seq: 0,
+        kind: 'assistant',
+        text,
+        ...(images.length > 0 ? { images } : {}),
+        ...(files.length > 0 ? { files } : {}),
+      }
     }
     default:
       return null
@@ -244,7 +260,7 @@ export function toolSummary(name: string, argsJson: unknown): string {
 const MAX_LIVE_ROWS = 500
 
 /** live 合并：若最后一行是工具行则并入（连续工具调用不刷屏），否则新增一行。 */
-export function appendLiveRow(rows: Row[], kind: Row['kind'], text: string, seq: number, images?: Row['images']): Row[] {
+export function appendLiveRow(rows: Row[], kind: Row['kind'], text: string, seq: number, images?: Row['images'], files?: Row['files']): Row[] {
   const capped = rows.length >= MAX_LIVE_ROWS ? rows.slice(rows.length - MAX_LIVE_ROWS + 1) : rows
   if (kind === 'tool') {
     const last = capped[capped.length - 1]
@@ -253,7 +269,13 @@ export function appendLiveRow(rows: Row[], kind: Row['kind'], text: string, seq:
     }
     return [...capped, { seq, kind, text, status: 'running' }]
   }
-  return [...capped, { seq, kind, text, ...(images !== undefined && images.length > 0 ? { images } : {}) }]
+  return [...capped, {
+    seq,
+    kind,
+    text,
+    ...(images !== undefined && images.length > 0 ? { images } : {}),
+    ...(files !== undefined && files.length > 0 ? { files } : {}),
+  }]
 }
 
 /** 标记最后一行工具调用已完成（并入，不新增行）。 */

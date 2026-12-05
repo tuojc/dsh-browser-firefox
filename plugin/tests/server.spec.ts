@@ -36,6 +36,7 @@ async function startBridge(overrides: Partial<ConstructorParameters<typeof Bridg
     openStream: streamMock,
     answerQuestion: () => ({ accepted: false, reason: 'not-pending' }),
     answerApproval: () => ({ accepted: false, reason: 'not-pending' }),
+    stageFile: async () => ({ receiptId: 'receipt-test', name: 'test.txt', bytes: 4 }),
     toolTimeoutMs: 1_000,
     caps: { snapshotMaxChars: 12_000, maxInteractiveItems: 60 },
     ...overrides,
@@ -861,6 +862,53 @@ describe('BridgeServer question uplink', () => {
     expect(client.frames.find((f) => f.t === 'rpc.result' && f.id === 'big-1'))
       .toEqual({ t: 'rpc.result', id: 'big-1', ok: true, value: 'ok' })
     expect(dispatchMock).toHaveBeenCalled()
+    client.ws.close()
+    await closeServer(server)
+  })
+})
+
+describe('BridgeServer attachment staging', () => {
+  it('intercepts bridge/stageFile before gateway dispatch', async () => {
+    const stageFile = vi.fn(async () => ({ receiptId: 'r1', name: 'a.pdf', bytes: 3 }))
+    const { server, url, dispatchMock } = await startBridge({ stageFile })
+    const client = await connect(url)
+    send(client.ws, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => client.frames.some((f) => f.t === 'hello.ok'))
+    send(client.ws, {
+      t: 'rpc', id: 'sf-1', method: 'bridge/stageFile',
+      args: { request: { sessionId: 's1', name: 'a.pdf', data: 'YWJj' } },
+    })
+    await waitFor(() => client.frames.some((f) => f.t === 'rpc.result' && f.id === 'sf-1'))
+    expect(client.frames.find((f) => f.t === 'rpc.result' && f.id === 'sf-1'))
+      .toEqual({ t: 'rpc.result', id: 'sf-1', ok: true, value: { receiptId: 'r1', name: 'a.pdf', bytes: 3 } })
+    expect(stageFile).toHaveBeenCalledWith(
+      { request: { sessionId: 's1', name: 'a.pdf', data: 'YWJj' } },
+      expect.any(AbortSignal),
+    )
+    expect(dispatchMock).not.toHaveBeenCalled()
+    client.ws.close()
+    await closeServer(server)
+  })
+
+  it('returns a stage-file failure without touching the gateway', async () => {
+    const { server, url, dispatchMock } = await startBridge({
+      stageFile: async () => { throw new Error('attachment exceeds the limit') },
+    })
+    const client = await connect(url)
+    send(client.ws, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => client.frames.some((f) => f.t === 'hello.ok'))
+    send(client.ws, {
+      t: 'rpc', id: 'sf-2', method: 'bridge/stageFile',
+      args: { request: { sessionId: 's1', name: 'a.pdf', data: 'YWJj' } },
+    })
+    await waitFor(() => client.frames.some((f) => f.t === 'rpc.result' && f.id === 'sf-2'))
+    expect(client.frames.find((f) => f.t === 'rpc.result' && f.id === 'sf-2')).toEqual({
+      t: 'rpc.result',
+      id: 'sf-2',
+      ok: false,
+      error: { code: 'stage-file-failed', message: 'attachment exceeds the limit' },
+    })
+    expect(dispatchMock).not.toHaveBeenCalled()
     client.ws.close()
     await closeServer(server)
   })
