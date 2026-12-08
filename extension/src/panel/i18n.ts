@@ -101,6 +101,8 @@ export const MESSAGE_KEYS = [
   'att.unnamedFile',
   'tool.browser_snapshot',
   'tool.browser_click',
+  'tool.browser_hover',
+  'tool.browser_drag',
   'tool.browser_type',
   'tool.browser_press',
   'tool.browser_scroll',

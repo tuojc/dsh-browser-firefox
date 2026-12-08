@@ -5,6 +5,7 @@ import WebSocket from 'ws'
 import { ALLOWED_NAMESPACES, BridgeServer, BridgeToolError, DENIED_METHODS, isLoopbackAddress, messageToText, payloadCode, payloadMessage, PRIVILEGED_METHODS } from '../src/server.ts'
 import type { BridgeFrame, RemoteWireResult } from '../src/protocol.ts'
 import { sessionFollowArgs } from '../src/session-follow.ts'
+import { BrowserPermissionPrompt } from '../src/permission-prompt.ts'
 
 const TOKEN = 'deadbeefdeadbeefdeadbeefdeadbeef'
 
@@ -37,6 +38,7 @@ async function startBridge(overrides: Partial<ConstructorParameters<typeof Bridg
     answerQuestion: () => ({ accepted: false, reason: 'not-pending' }),
     answerApproval: () => ({ accepted: false, reason: 'not-pending' }),
     stageFile: async () => ({ receiptId: 'receipt-test', name: 'test.txt', bytes: 4 }),
+    setPermission: () => true,
     toolTimeoutMs: 1_000,
     caps: { snapshotMaxChars: 12_000, maxInteractiveItems: 60 },
     ...overrides,
@@ -908,6 +910,28 @@ describe('BridgeServer attachment staging', () => {
       ok: false,
       error: { code: 'stage-file-failed', message: 'attachment exceeds the limit' },
     })
+    expect(dispatchMock).not.toHaveBeenCalled()
+    client.ws.close()
+    await closeServer(server)
+  })
+})
+
+describe('BridgeServer permission updates', () => {
+  it('accepts a permission level locally and reports an unchanged value', async () => {
+    const permission = new BrowserPermissionPrompt()
+    const setPermission = vi.fn((level: unknown) => permission.set(level))
+    const { server, url, dispatchMock } = await startBridge({ setPermission })
+    const client = await connect(url)
+    send(client.ws, { t: 'hello', token: TOKEN, caps: CAPS })
+    await waitFor(() => client.frames.some((f) => f.t === 'hello.ok'))
+    send(client.ws, { t: 'rpc', id: 'perm-1', method: 'bridge/permissionChanged', args: { level: 'read' } })
+    await waitFor(() => client.frames.some((f) => f.t === 'rpc.result' && f.id === 'perm-1'))
+    expect(client.frames.find((f) => f.t === 'rpc.result' && f.id === 'perm-1'))
+      .toEqual({ t: 'rpc.result', id: 'perm-1', ok: true, value: { accepted: true } })
+    send(client.ws, { t: 'rpc', id: 'perm-2', method: 'bridge/permissionChanged', args: { level: 'read' } })
+    await waitFor(() => client.frames.some((f) => f.t === 'rpc.result' && f.id === 'perm-2'))
+    expect(client.frames.find((f) => f.t === 'rpc.result' && f.id === 'perm-2'))
+      .toEqual({ t: 'rpc.result', id: 'perm-2', ok: true, value: { accepted: false, reason: 'bad-level-or-unchanged' } })
     expect(dispatchMock).not.toHaveBeenCalled()
     client.ws.close()
     await closeServer(server)

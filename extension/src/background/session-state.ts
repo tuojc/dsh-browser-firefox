@@ -1,7 +1,10 @@
 /**
  * Per-session tab state: which tab a dsh session is working on, which Firefox
- * tab group it owns, and the stack of tabs it opened (for browser_back and
+ * tab groups it owns, and the stack of tabs it opened (for browser_back and
  * browser_list_tabs).
+ *
+ * A group is a `{ id, name }` record the *model* chose when it deliberately
+ * opened a tab; nothing is inferred from URLs. See `tab-groups.ts`.
  *
  * Pure module — no browser.* API access — so the session-switching, tab
  * cleanup, and group-invalidation rules are unit-testable without mocks.
@@ -9,18 +12,60 @@
  * @module
  */
 
-/** Tab state owned by one dsh session (or the anonymous default session). */
-export interface SessionTabState {
-  /** The session's working tab (background tab opened by navigate/link-click). */
-  workingTabId?: number
-  /** The Firefox tab group this session's tabs belong to. */
-  groupId?: number
-  /** Opened-tab order (deduped, most recent last) for back/list. */
-  tabStack: number[]
-}
+import type { GroupRecord } from './tab-groups.ts'
 
-function emptyState(): SessionTabState {
-  return { tabStack: [] }
+/** Tab state owned by one dsh session (or the anonymous default session). */
+export class SessionTabState {
+  private workingId: number | undefined
+  private workingRevision = 0
+
+  /** The session's working tab (background tab opened by navigate/link-click). */
+  get workingTabId(): number | undefined { return this.workingId }
+
+  set workingTabId(tabId: number | undefined) {
+    if (this.workingId === tabId) return
+    this.workingId = tabId
+    this.workingRevision++
+  }
+
+  /** Changes even if work leaves a tab and later returns to it. */
+  get workingTabRevision(): number { return this.workingRevision }
+  /**
+   * Groups this session owns, oldest first, each with its model-chosen name.
+   *
+   * Grouping is a **decision the model makes** when it deliberately opens a
+   * tab; tabs produced by the agent's own clicking just join the current group.
+   * Nothing here is derived from URLs — a name is a label, not a key.
+   */
+  readonly groups: GroupRecord[] = []
+  /** Working-tab history (deduped, most recent last) for browser_back. */
+  tabStack: number[] = []
+  /** A history entry alone is not permission to close a user tab. */
+  readonly openedTabs = new Set<number>()
+
+  useTab(tabId: number, opened = false): void {
+    this.workingTabId = tabId
+    pushTab(this.tabStack, tabId)
+    if (opened) this.openedTabs.add(tabId)
+  }
+
+  addGroup(group: GroupRecord): void {
+    // Explicit 'new' may create another group with the same display name.
+    if (this.groupById(group.id) === undefined) this.groups.push(group)
+  }
+
+  forgetGroup(groupId: number): void {
+    const index = this.groups.findIndex((group) => group.id === groupId)
+    if (index !== -1) this.groups.splice(index, 1)
+  }
+
+  groupById(groupId: number | undefined): GroupRecord | undefined {
+    return this.groups.find((group) => group.id === groupId)
+  }
+
+  ownsTab(tabId: number | undefined, groupId: number | undefined): boolean {
+    return (tabId !== undefined && this.openedTabs.has(tabId)) || this.groupById(groupId) !== undefined
+  }
 }
 
 /** Key for the anonymous session (tool calls without a sessionId). */
@@ -53,7 +98,7 @@ export class TabSessionManager {
       this.sessions.delete(key)
       this.sessions.set(key, state)
     } else {
-      state = emptyState()
+      state = new SessionTabState()
       this.sessions.set(key, state)
       this.evictOverflow()
     }
@@ -72,14 +117,14 @@ export class TabSessionManager {
     }
   }
 
-  /** 当前会话的 key（匿名会话为空串）——亲和/信任等模块据此索引。 */
-  get currentKey(): string {
-    return this.currentKeyInner
-  }
-
   /** @returns the current session's state (created on demand). */
   current(): SessionTabState {
     return this.ensure(this.currentKeyInner === ANONYMOUS ? undefined : this.currentKeyInner)
+  }
+
+  /** Browser events can arrive while a different bridge session is executing. */
+  workingSessions(tabId: number): SessionTabState[] {
+    return [...this.sessions.values()].filter((state) => state.workingTabId === tabId)
   }
 
   /**
@@ -91,22 +136,13 @@ export class TabSessionManager {
     for (const state of this.sessions.values()) {
       if (state.workingTabId === tabId) state.workingTabId = undefined
       state.tabStack = state.tabStack.filter((id) => id !== tabId)
+      state.openedTabs.delete(tabId)
     }
   }
 
-  /**
-   * Forget a session's group id (e.g. the group died because its last tab
-   * closed). The next tab creation starts a fresh group for the session.
-   * @param sessionId - owning session, or undefined for anonymous.
-   */
-  clearGroup(sessionId: string | undefined): void {
-    const state = this.sessions.get(sessionId ?? ANONYMOUS)
-    if (state !== undefined) state.groupId = undefined
-  }
-
-  /** @returns the group id recorded for a session, if any. */
-  groupOf(sessionId: string | undefined): number | undefined {
-    return this.sessions.get(sessionId ?? ANONYMOUS)?.groupId
+  /** Firefox destroyed a group; clear its ownership record. */
+  removeGroup(groupId: number): void {
+    for (const state of this.sessions.values()) state.forgetGroup(groupId)
   }
 }
 

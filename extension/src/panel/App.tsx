@@ -32,8 +32,8 @@ import { MessageImages } from './MessageImages.tsx'
 import { ModelPicker } from './ModelPicker.tsx'
 import {
   currentSelection,
+  fetchModelCatalog,
   modelSelectErrorMessage,
-  parseModelCatalog,
   parseModelSelectionProjection,
   type ModelCatalogView,
   type ModelSelectionView,
@@ -381,6 +381,16 @@ export function App(): React.JSX.Element {
     api.updateSettings({ permissionLevel: level })
   }
 
+  // 权限是扩展侧设置；连接后同步给插件，由插件写入当前会话的系统提示。
+  // 失败不打断设置保存，下一次状态/设置变化或重连会重试。
+  const activePermissionLevel = settings?.permissionLevel
+  useEffect(() => {
+    if (state !== 'connected' || activePermissionLevel === undefined) return
+    void api.rpc('bridge/permissionChanged', { level: activePermissionLevel }).catch((error: unknown) => {
+      console.error('[dsh-browser] permission sync failed:', error)
+    })
+  }, [state, activePermissionLevel])
+
   /** AMO 上的新版本（有可更新时置位）。 */
   const [update, setUpdate] = useState<{ version: string; url: string } | null>(null)
 
@@ -490,13 +500,21 @@ export function App(): React.JSX.Element {
     }
   }
 
-  /** 拉取宿主模型目录（bridge 生成级；失败可经 picker 重试）。 */
+  /**
+   * 拉取宿主模型目录（bridge 生成级；失败可经 picker 重试）。
+   *
+   * 端点按 `models/catalog` → `session/modelCatalog` 顺序回退：dsh 0.2.3-alpha.4
+   * 把这条端点从 session 命名空间搬到了设置控制器，结果形状没变，只换了名字。
+   */
   async function loadModelCatalog(): Promise<void> {
     setModelCatalogError(null)
     try {
-      const catalog = parseModelCatalog(await api.rpc('session/modelCatalog', {}))
-      if (catalog === undefined) throw new Error(t('err.catalogUnparsable'))
-      setModelCatalog(catalog)
+      const fetched = await fetchModelCatalog((method, args) => api.rpc(method, args))
+      if (fetched.catalog === undefined) {
+        const cause = fetched.error
+        throw cause instanceof Error ? cause : new Error(t('err.catalogUnparsable'))
+      }
+      setModelCatalog(fetched.catalog)
     } catch (cause) {
       setModelCatalog(null)
       setModelCatalogError(cause instanceof Error ? cause.message : t('err.catalogFailed'))

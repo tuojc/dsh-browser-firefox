@@ -1,11 +1,26 @@
 /**
- * Stable element numbering for the interactive inventory.
+ * Stable, compact element numbering for the interactive inventory.
  *
- * Numbers are the model's addressing scheme ("click 7"), so they must survive
- * re-snapshots as long as the element itself survives: ids are assigned once
- * per element (WeakMap) and only renumbered when the element set is
- * restructured. `data-dsh-el` attributes are also written so the ids stay
- * observable from the outside.
+ * Numbers are the model's addressing scheme ("click 7"), so two properties
+ * matter and they are not the same thing:
+ *
+ * - **Stability**: an element keeps its number for as long as it exists. This
+ *   was already true (`WeakMap`), and it is why a snapshot in the middle of a
+ *   task does not invalidate the model's plan.
+ * - **Compactness**: numbers stay close to "how many elements are there",
+ *   so they remain interpretable and the inventory does not drift into
+ *   `[801] … [817]` after a few hundred DOM swaps.
+ *
+ * The old registry only had the first: ids were handed out as a monotonic
+ * counter and never reused, so a long-lived page (fnOS, AstroCollab) inflated
+ * numbers until they carried no meaning, and a boolean "reindexed" flag fired
+ * on any large DOM change even though surviving elements kept their ids.
+ *
+ * Ids are recycled through a free list that prefers the smallest available
+ * number, which keeps the numbering dense without ever moving a live element.
+ *
+ * `data-dsh-el` attributes are written so the numbering stays observable from
+ * the outside.
  *
  * @module
  */
@@ -19,36 +34,57 @@ const ID_ATTRIBUTE = 'data-dsh-el'
 export class ElementIds {
   private readonly idByElement = new WeakMap<Element, number>()
   private readonly elementById = new Map<number, Element>()
+  /** Recycled ids, kept sorted ascending so the smallest is cheap to take. */
+  private readonly free: number[] = []
   private nextId = 1
 
   /**
-   * Reconcile the registry against the current element set: drop ids of
-   * vanished elements, assign fresh ids to new ones.
+   * Reconcile the registry against the current element set: return ids of
+   * vanished elements to the free list, assign ids to new ones.
    * @param elements - the current interactive inventory (document order).
-   * @returns counts of added and removed elements.
+   * @returns counts of added and removed elements, and the survivors.
    */
-  assign(elements: Element[]): { added: number; removed: number } {
+  assign(elements: Element[]): { added: number; removed: number; kept: number } {
     const seen = new Set(elements)
     let removed = 0
     for (const [id, el] of this.elementById) {
       if (!seen.has(el)) {
         this.elementById.delete(id)
         this.idByElement.delete(el)
+        this.release(id)
         removed += 1
       }
     }
     let added = 0
     for (const el of elements) {
       if (!this.idByElement.has(el)) {
-        const id = this.nextId
-        this.nextId += 1
+        const id = this.take()
         this.idByElement.set(el, id)
         this.elementById.set(id, el)
         el.setAttribute(ID_ATTRIBUTE, String(id))
         added += 1
       }
     }
-    return { added, removed }
+    return { added, removed, kept: elements.length - added }
+  }
+
+  /** Take the smallest free id, or mint a new one. */
+  private take(): number {
+    const recycled = this.free.shift()
+    return recycled === undefined ? this.nextId++ : recycled
+  }
+
+  /** Return one id to the free list, keeping it sorted and duplicate-free. */
+  private release(id: number): void {
+    let low = 0
+    let high = this.free.length
+    while (low < high) {
+      const mid = (low + high) >> 1
+      if ((this.free[mid] as number) < id) low = mid + 1
+      else high = mid
+    }
+    if (this.free[low] === id) return
+    this.free.splice(low, 0, id)
   }
 
   /**
@@ -67,5 +103,25 @@ export class ElementIds {
    */
   elementByIndex(index: number): Element | undefined {
     return this.elementById.get(index)
+  }
+
+  /**
+   * The numbering range currently in use, for status lines and error text.
+   * @returns the lowest and highest live id, or undefined when nothing is tracked.
+   */
+  liveRange(): { min: number; max: number } | undefined {
+    if (this.elementById.size === 0) return undefined
+    let min = Infinity
+    let max = -Infinity
+    for (const id of this.elementById.keys()) {
+      if (id < min) min = id
+      if (id > max) max = id
+    }
+    return { min, max }
+  }
+
+  /** How many elements currently hold an id. */
+  get size(): number {
+    return this.elementById.size
   }
 }

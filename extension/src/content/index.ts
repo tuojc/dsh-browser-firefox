@@ -1,17 +1,19 @@
 /**
  * Content script entry: listens for DSH_ACTION messages from the background
  * service worker, runs the action against the real page, and answers with a
- * text-only result. Starts the DOM watcher that marks the snapshot dirty.
+ * text result. Errors carry a stable wire code so the model can distinguish a
+ * missing element from an occluded one.
  *
  * The content script is the only part that touches the page; the bridge and
- * the model never see page internals beyond the structured text snapshots.
+ * the model never see page internals beyond snapshots and captures.
  *
  * @module
  */
 
-import { runAction, ActionError, resetDeltaState } from './actions.ts'
+import { runAction, ActionError, resetDeltaState, resolveClickLink } from './actions.ts'
 import { ElementIds } from './ids.ts'
 import type { SnapshotBudget } from './snapshot.ts'
+import { isScreenshotViewport, sameScreenshotViewport, screenshotCssPoint, trackScreenshotViewport, type ScreenshotViewport } from './screenshot-viewport.ts'
 
 /** Negotiated snapshot budgets, patched in from the background via message. */
 let budget: SnapshotBudget = { maxItems: 60, maxForms: 30, maxChars: 12_000 }
@@ -40,8 +42,14 @@ type ContentListener = typeof onMessage
 /** A tool-call result for the bridge. */
 export interface ToolResult {
   ok: boolean
-  result?: { text: string }
+  result?: { text: string; href?: string; viewport?: ScreenshotViewport }
   error?: { code: string; message: string }
+}
+
+function failure(error: unknown): ToolResult {
+  const code = error instanceof ActionError ? error.code : 'action-failed'
+  const message = error instanceof Error ? error.message : String(error)
+  return { ok: false, error: { code, message } }
 }
 
 function onMessage(message: unknown, _sender: chrome.runtime.MessageSender, sendResponse: (response: ToolResult) => void): true | undefined {
@@ -56,31 +64,37 @@ function onMessage(message: unknown, _sender: chrome.runtime.MessageSender, send
     return
   }
   if (msg.type === 'DSH_RESOLVE_ELEMENT') {
-    const index = (message as { index?: unknown }).index
-    if (typeof index === 'number') {
-      const el = ids.elementByIndex(index)
-      if (el instanceof HTMLAnchorElement && typeof el.href === 'string'
-        && (el.href.startsWith('http://') || el.href.startsWith('https://'))) {
-        safeSend(sendResponse, { isLink: true, href: el.href } as unknown as ToolResult)
-      } else {
-        safeSend(sendResponse, { isLink: false } as unknown as ToolResult)
-      }
-    } else {
-      safeSend(sendResponse, { isLink: false } as unknown as ToolResult)
+    const args = (message as { args?: Record<string, unknown> }).args ?? {}
+    try {
+      safeSend(sendResponse, { ok: true, result: resolveClickLink(args, { ids, budget }) })
+    } catch (error) {
+      safeSend(sendResponse, failure(error))
     }
     return
   }
-  if (msg.type !== 'DSH_ACTION') return
+  if (msg.type === 'DSH_VIEWPORT') {
+    safeSend(sendResponse, { ok: true, result: { text: '', viewport: screenshotViewport.read() } })
+    return
+  }
+  if (msg.type !== 'DSH_ACTION' && msg.type !== 'DSH_SCREENSHOT_CLICK') return
   const actionMsg = message as { action?: string; args?: Record<string, unknown> }
   const action = actionMsg.action ?? ''
-  const args = actionMsg.args ?? {}
+  let args = actionMsg.args ?? {}
+  if (msg.type === 'DSH_SCREENSHOT_CLICK') {
+    const viewport = screenshotViewport.read()
+    const point = args.screenshotPoint as { x?: unknown; y?: unknown } | undefined
+    const css = screenshotCssPoint(viewport, point?.x, point?.y)
+    if (action !== 'browser_click' || !isScreenshotViewport(args.viewport)
+      || !sameScreenshotViewport(viewport, args.viewport) || css === undefined) {
+      safeSend(sendResponse, { ok: false, error: { code: 'action-failed', message: '页面、滚动位置或缩放已变化，未执行点击。请重新截图。' } })
+      return
+    }
+    args = { ...css, screenshotBound: true, button: args.button, clickCount: args.clickCount,
+      modifiers: args.modifiers, expectedTarget: args.expectedTarget }
+  }
   void runAction(action, args, { ids, budget }).then(
     (result) => { safeSend(sendResponse, { ok: true, result }) },
-    (error: unknown) => {
-      const code = error instanceof ActionError ? error.code : 'action-failed'
-      const messageText = error instanceof Error ? error.message : String(error)
-      safeSend(sendResponse, { ok: false, error: { code, message: messageText } })
-    },
+    (error: unknown) => { safeSend(sendResponse, failure(error)) },
   )
   return true // async response
 }
@@ -88,7 +102,13 @@ function onMessage(message: unknown, _sender: chrome.runtime.MessageSender, send
 // executeScript is used to recover tabs opened before extension install/reload.
 // Replace any stale listener left in the isolated world so a reload always
 // installs a listener belonging to the current extension context.
-const contentGlobal = globalThis as typeof globalThis & { [CONTENT_SCRIPT_LISTENER]?: ContentListener }
+const contentGlobal = globalThis as typeof globalThis & {
+  [CONTENT_SCRIPT_LISTENER]?: ContentListener
+  __dshScreenshotViewportDispose__?: () => void
+}
+contentGlobal.__dshScreenshotViewportDispose__?.()
+const screenshotViewport = trackScreenshotViewport(window)
+contentGlobal.__dshScreenshotViewportDispose__ = screenshotViewport.dispose
 const previousListener = contentGlobal[CONTENT_SCRIPT_LISTENER]
 if (previousListener !== undefined) {
   try { browser.runtime.onMessage.removeListener(previousListener) } catch { /* stale extension context */ }

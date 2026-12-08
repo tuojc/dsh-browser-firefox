@@ -1,227 +1,75 @@
 # dsh-browser-firefox
 
-[English](README.md) | 中文
+[English](README.md) | [中文](README.zh.md)
 
-Firefox 版的 DeepSeek Harness 浏览器操作插件，让模型直接读取并操作你**正在使用的 Firefox 标签页**，登录态、会话与 Cookie 全程保留。
-
-- **后台静默操作**：导航与点击链接一律新建标签页（不覆盖当前页、不抢焦点），Agent 在后台完成操作。
-- **常驻运行**：扩展加载后即常驻并保持桥接连接，无需先点开侧边栏。
-- **会话级分组**：每个 dsh 对话固定一个带颜色的标签页组，组名取自目标域名（如 `bilibili.com`）。
-- **卡片跟随你**：问答与审批卡片出现在**你最近操作的那一侧**——在侧边栏发消息就进侧边栏，在 dsh web 发消息就进 dsh web。
-
-本项目从 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser)（MIT 许可）移植为 Firefox 版，保留原作者版权（见 [LICENSE](./LICENSE)）。
-
----
-
-## 这是什么
-
-[dsh](https://github.com/deepseek-ai/deepseek-harness)（DeepSeek Harness）是 DeepSeek 的开源插件式 Agent 框架。本仓库提供配套的两个组件：
-
-| 组件 | 位置 | 作用 |
-|---|---|---|
-| **bridge 插件** | `plugin/` | 装在 dsh web 里的本地服务端（WebSocket 桥） |
-| **Firefox 扩展** | `extension/` | 装在 Firefox 里，实际操作浏览器标签页 |
-
-页面被转成带编号交互元素清单的结构化文本，模型按编号操作元素；遇到文本无法表达的内容（图片、图表、验证码）时，`browser_screenshot` 把截图作为**原生图像块**直接送入对话上下文，模型直接看图。
+让 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）读取和操作你平时使用的 Firefox，不用重新登录网页。DSH 插件提供浏览器工具，Firefox 扩展将这些工具接到你的标签页，并提供聊天侧边栏。
 
 ## 快速开始
 
-### 第 1 步：安装 bridge 插件
+需要 **Firefox 140 或更新版本**，以及 **DSH 0.2.3-alpha 系列**（该系列的 **0.2.3-alpha.2** 或更新版本）。
 
-> **前置要求**：dsh 版本需 **≥ 0.2.3-alpha.2**。0.2.2 及更早的 WebServer 路由认证与网关契约不兼容，会被 dsh 的兼容性检查跳过或导致扩展无法连接。插件与 Firefox 扩展必须同版本，否则侧边栏顶部会出现版本不一致的黄色横幅。
+1. **在 DSH 安装桥接插件。** 在 DSH 左侧栏打开**插件 → 添加插件**，输入 [`dsh-browser-firefox`](https://www.npmjs.com/package/dsh-browser-firefox)，安装并启用已发布的插件包。
+2. **安装 Firefox 配套扩展。** 从 Mozilla 附加组件站安装 [DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)。
+3. **连接侧边栏。** 打开扩展侧边栏，点击齿轮进入**设置**。将运行 DSH 的电脑上 `~/.dsh/ext-bridge-token` 文件的内容粘贴到 **Token** 栏，**桥地址**留空以自动发现本机服务，点击**保存并连接**。连通后侧边栏会显示**已连接**。请妥善保管 Token，不要粘贴到聊天里。
 
-```sh
-dsh plugin --profile web add dsh-browser-firefox@latest
-```
+## 使用方法
 
-**安装后重启 `dsh web` 生效。**
+打开一个普通网页，从 DSH 或扩展侧边栏发消息，例如「读取这个标签页，帮我总结这篇文章」。不打开扩展侧边栏也可以使用桥接工具。如果要操作另一个标签页，可以告诉助手切到哪一页；也可以给出网址，并说明这是当前任务的一部分还是另一件事。
 
-### 第 2 步：安装 Firefox 扩展
+### 权限与交互卡片
 
-扩展已上架 Firefox 扩展商店，直接安装👉 [DSH 浏览器助手 - addons.mozilla.org](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)（也可在 AMO 搜索「dsh 浏览器助手」）。
+用侧边栏输入区的**盾牌**按钮选权限：**锁定**（禁用浏览器工具）、**只读**（默认，只观察不操作）、**读写**（允许浏览器操作，仍受 DSH 审批约束）。只需总结时请用只读，不再需要操作网页时也可切回只读。
 
-### 第 3 步：填写 token（仅首次）
+问答和审批卡片通常跟随**你在该会话最后一次发消息的位置**，不是你最后聚焦的窗口。要在 Firefox 侧边栏接收卡片，请保持它打开并在其中发一条消息。若最近一次在 DSH Web 发消息，或者扩展侧边栏没开，请到 DSH Web 查看。在侧边栏收到审批卡片时，可选**允许一次**或**拒绝**。侧边栏卡片默认等待 10 分钟，超时未答会自动结算。
 
-```sh
-cat ~/.dsh/ext-bridge-token   # 复制输出
-```
+### 工作标签页与任务分组
 
-打开扩展侧边栏 → 右上角 ⚙️ 设置 → 把复制的内容粘贴到 **Token** 一栏 → 保存并连接。（桥地址留空即可自动探测；探测范围见下方「端口发现」。）
+每个会话有一个供工具操作的**工作标签页**，它可以在后台。主动开页不会替换你正在浏览的页面；`browser_follow_tab` 只切换工具的操作目标，不会把现有标签页搬入别的组。`browser_list_tabs` 列出可用标签页和实际分组，`*` 表示工作页。助手不能用 `browser_close_tab` 关闭不归当前会话管理的个人标签页。
 
-> **为什么 Firefox 必须填 token（0.3.1 起，与上游同步的安全收紧）**：Firefox 扩展的 `moz-extension://` Origin 是每次安装随机生成的 UUID，无法据此辨认扩展身份，所以 bridge 要求 Firefox 客户端一律出示 token。没填或填错时，面板会显示「需要 Token」横幅引导你完成这一步。
-
-### 验证
-
-```sh
-# bridge 发现端点应返回 WS 地址
-curl -s http://127.0.0.1:3080/ext/bridge-config
-# => {"wsUrl":"ws://127.0.0.1:3080/ext/bridge"}
-```
-
-**端口发现**：扩展按顺序探测 `3080`、`3081`、`3090`（`dsh web` 常用端口）、`14389`（历史端口）与 `43189`–`43198`（插件的发现信标段）。若你的 dsh 跑在别的端口，直接在扩展设置里手填 `ws://127.0.0.1:<端口>` 即可。
-
-## 更新组件
-
-插件与扩展**必须同版本**，更新时两端一起换：
-
-- **插件**：`dsh plugin --profile web add dsh-browser-firefox@latest`，然后重启 `dsh web`
-- **扩展**：在 Firefox 附加组件站更新，或 `about:debugging` 重新载入新的构建
-
-版本不一致时，侧边栏顶部会出现黄色横幅提示（两端握手时会互相核对版本号）；侧边栏 **设置页的「版本」卡片**同时列出扩展与 dsh 插件的当前版本，并提示附加组件站上的新版本。
-
-从源码构建扩展时，请以 `extension/manifest.example.json` 为模板并同步 `permissions` 与 CSP `connect-src`（真实 `manifest.json` 含个人 gecko.id，不入库）：模板缺 `webNavigation` 会丢失 iframe 聚合快照，缺 `https://addons.mozilla.org` 会让更新检查被 CSP 拦掉。
-
-## 功能
-
-| 能力 | 工具 | 说明 |
-|---|---|---|
-| 读取页面 | `browser_snapshot` | 结构化文本快照：标题/URL/正文/编号控件/表单字段（敏感值掩码）；`delta: true` 只返回变化；`region` 只读某区域；含 iframe 时自动聚合（主帧 80% 预算，其余小节附后） |
-| 点击元素 | `browser_click` | 按编号点击；若是 http/https 链接则**后台新开标签页**，否则普通点击 |
-| 填写表单 | `browser_type` | 输入文本；`replace` 先清空再输入 |
-| 按键 | `browser_press` | Enter / Tab / Escape / 方向键等 |
-| 滚动 | `browser_scroll` | 视口滚动（up/down/top/bottom） |
-| 导航 | `browser_navigate` | **后台静默新建标签页**打开 URL，不覆盖当前页 |
-| 历史 | `browser_back` / `browser_forward` | 当前标签页内后退/前进 |
-| 刷新 | `browser_reload` | 重新加载当前标签页 |
-| 读区域 | `browser_get_text` | 懒加载内容 / 局部文本 |
-| 等待 | `browser_wait` | 页面加载与渲染稳定检测 |
-| 截图 | `browser_screenshot` | 按需截取当前视口（视觉兜底），图像作为原生图像块直接进模型上下文。`fullPage` / `region` 参数目前为预留占位，尚未实现 |
-| DOM 操作 | `browser_evaluate` | **受限的预编译操作**（Firefox 禁止扩展注入任意 JS）：`count` / `getText` / `click` / `setValue` / `querySelectorAll`，用 CSS 选择器定位，支持 `index` 与 `frame` |
-| 列出标签页 | `browser_list_tabs` | 列出当前会话分组内的所有标签页（`*` 标记工作标签页） |
-| 打开标签页 | `browser_open_tab` | 后台开新页（归组），返回标签页 id |
-| 切换工作页 | `browser_follow_tab` | 后续操作作用于指定标签页 |
-| 关闭标签页 | `browser_close_tab` | 只能关闭本会话打开/归入本组的标签页；用户自己的标签页会被拒绝 |
-
-### 问答卡片
-
-助手经 `ask_user_question` 提问时，问题卡片出现在侧边栏底部——在浏览器里选择/填写/放弃即可，不必切到 dsh web。
-
-**卡片会在你最近操作的那一侧弹出。** 桥能看到这个会话最近一条消息是从哪发出的：侧边栏发的经过桥，dsh web 发的只留在宿主日志里。所以：
-
-- 你**在侧边栏**发过消息 → 卡片进侧边栏
-- 你**在 dsh web** 发过消息 → 卡片进 dsh web
-- 侧边栏**没打开** → 一律进 dsh web
-
-子会话（subagent）里的提问也会归到父会话的卡片上，不会漏掉；待处理项属于其它会话时侧边栏给出一键切换提示，同一会话有多项时显示剩余数量。
-
-> **已知局限**：插件无法得知 dsh web 窗口是否在前台。若你从侧边栏切到 dsh web 但不发消息，卡片仍会进侧边栏。由 `answerTimeoutMs`（默认 10 分钟）兜底——超时未答即结算为「用户未回答」，不会永久卡住回合。
-
-### 审批卡片
-
-宿主需要权限确认时（工具调用审批、权限询问），卡片出现在侧边栏：显示工具名与原因，点「允许一次」或「拒绝」即完成该次确认，不必切到 dsh web。路由规则与问答卡片相同。侧边栏关闭期间到达的审批会缓存，重新打开即重放；桥断开时自动回落给 dsh web。
-
-### 权限级别
-
-输入区盾牌按钮选择权限级别——锁定（不碰页面）/ 只读（默认，可读不可动）/ 读写（全自动）；按钮按当前级别着色（锁定=红、读写=黄），被拒绝的调用会告诉模型当前级别与切换方法。
+`browser_navigate` 和 `browser_open_tab` 都必须提供 HTTP(S) `url` 和任务 `group`：同一事项用 `current`，另起一组用 `new`，也可指定名字来复用或创建分组。`browser_navigate` 只在选定组内复用相同页面，`browser_open_tab` 则新开一页。能确认来源且在同一窗口时，点击派生的新页继承来源页已有的会话组。分组依据是任务，不是域名。
 
 ### 附件
 
-输入区回形针按钮可添加图片（走宿主多模态通道，张数/尺寸等限制跟随宿主投影），以及**其他任意文件**。非图片文件原样上传到本地 DSH，并通过 prompt receipt 引用；由 DSH 自己的工具和技能判断能否读取、如何读取，Office/PDF 渲染和文档中的图片也交给 DSH 处理。扩展不再解析文档，也不把正文拼进消息，附件只显示紧凑卡片。文件上限 20 MiB。也可直接粘贴；消息历史中的图片经 `session/attachment` 回读渲染，点击可放大。
+可用侧边栏输入区的**回形针**添加图片和其他文件，也可粘贴。图片走 DSH 的多模态通道，遵循宿主的图片限制；其他文件原样存入本地 DSH（**单文件最多 20 MiB**），由 DSH 的工具或技能按支持情况读取和渲染。扩展不会解析文档，也不会把正文拼进对话。
 
-### 后台静默操作
+## 浏览器工具
 
-`browser_navigate` 与点击链接都用 `active:false` 新建标签页——浏览器**停留当前页、不切走**。扩展内部维护「工作标签页」，后续 `browser_snapshot`/点击等操作静默作用在这个后台标签页上。
+下表描述当前仓库的工具参数；已发布版本提供的参数可能不同。
 
-工作标签页被关掉后，后续操作会明确报「工作标签页已关闭，请重新 snapshot」，而不会静默改到另一个页面执行——快照的编号属于特定页面，换页面执行会点错东西。
+| 任务 | 工具与行为 |
+|---|---|
+| 读取页面 | `browser_snapshot` 提供正文、编号控件、表单字段与 iframe 小节。`delta: true` 只读变化，`region` 只读指定区域。`browser_get_text` 读取整页纯文本或一个 CSS 选择器指定的区域。 |
+| 查看画面 | `browser_screenshot` 通过 DSH 附件库返回原生图像块。模型能看图时，适合用来读图表、画布、纯图标按钮或核实视觉结果；纯文本模型请用结构化结果。整页截图与区域截图尚未实现。 |
+| 点击 | `browser_click` 从快照编号 `index`、CSS 选择器 `selector`、视口 CSS 坐标 `x`/`y`、`screenshotPoint` 四种定位中选一种。工具检查遮挡，可用 `expectedTarget` 核对快照里的准确控件名称或卡片归属。 |
+| 悬停、拖拽、输入或按键 | `browser_hover`、`browser_drag`、`browser_type`、`browser_press`。合成拖拽不能伪造受浏览器信任的原生文件拖放。 |
+| 滚动或等待 | `browser_scroll` 默认 `auto`（滚动指针下最近的可滚动容器）；`page` 滚整个页面，`element` 配选择器滚指定容器。`browser_wait` 等页面稳定，或等所选元素处于 `visible`、`present`、`hidden`、`detached` 状态。 |
+| 打开或管理标签页 | `browser_navigate`、`browser_open_tab`、`browser_list_tabs`、`browser_follow_tab`、`browser_close_tab`。`browser_back` 可回到跟踪的上一个标签页，否则按页面历史后退；`browser_forward` 和 `browser_reload` 作用于工作页。 |
+| 检查或更新 DOM | `browser_evaluate` 只支持 `count`、`getText`、`querySelectorAll`、`click`、`setValue`，不执行任意 JavaScript。其 `index` 是从 0 开始的 CSS 匹配序号，不是快照编号。 |
 
-### 常驻运行
+### 点击并核实结果
 
-Firefox MV3 的 background 默认是 event page，空闲 45-90 秒会休眠。本扩展用 3 个错峰的 alarm（每 20 秒）持续保活，使 background 常驻、WebSocket 桥常连——Agent 随时能操作浏览器，无需先点侧边栏。
+点击派发的是**合成**指针和鼠标事件，不是 Firefox 信任的输入。无修饰键的普通左键单击命中 HTTP(S) 链接时通常在后台开页；截图点选、右键、双击以及带修饰键的点击则在原位派发。事件已派发，不代表应用、弹层或标签页已打开。请用新快照、截图或标签页清单核实。仅在预期打开浏览器新标签页或窗口时设置 `expectNewTab: true`，工具会短暂观察能确认来源的新页；页面内弹层不需要这项设置。
 
-### 截图（视觉兜底）
+使用 `screenshotPoint: { screenshotId, x, y }` 时，从最新且可读的截图取 ID。`x`、`y` 分别是占**原图**宽、高的比例，范围为 `[0, 1)`，不是 CSS 像素或聊天预览的像素。只可在主帧使用，单张截图只点一次。点选之后，或工作页、文档、视口发生变化时，请重新截图。
 
-当页面内容是图片/公式/验证码等无法用文本表达时，模型可调 `browser_screenshot` 截图：图像存入宿主附件库并作为**原生图像块**直接返回给模型查看（支持视觉的 DeepSeek 路由原生读图；纯文本路由由宿主自动降级为占位符）。不再产生本地临时文件。
+### iframe 与桌面式网页
 
-### 会话级标签页组
+要操作 iframe 内的目标，请在支持 `frame` 的工具中传入快照小节里的帧编号，或 iframe URL 有辨识度的片段。导航或重新挂载后帧编号可能变化，失效时可看报错给出的当前帧列表。元素编号仅在所在帧有效，腾出的编号也会回收。页面变动后，先重新观察，不要假定旧编号仍对应同一个控件。
 
-每个 dsh **会话固定一个 Firefox 标签页组**：该会话内导航/点击链接新建的标签页都归入同一组，颜色自动分配（蓝/绿/红/紫…循环），**组名取自目标域名**（去 `www.` 前缀，如 `bilibili.com`）——不同会话不同颜色、不同域名，连续性工作聚在一起。
+遇到桌面式网页，模型能看图时可先截图看布局，再用新快照确认控件名称和同名按钮的卡片归属。还可以指定面板滚动，或等目标窗口出现后再操作。`app-window >>> .toolbar button` 这类选择器可穿透开放的 shadow root，关闭的 shadow root 无法访问。
 
-## 配置
+## 常见问题
 
-插件配置写在 profile 的 `cordis.patch.yml`（`~/.dsh/profiles/web/cordis.patch.yml`）里 `bridge-browser` 那一行：
+- **未连接或显示「需要 Token」：** 确认插件已在正在运行的 DSH 配置中启用、侧边栏 Token 与本地文件一致。先将桥地址留空；自动发现失败且已知本机端口时，可以在侧边栏设置中填写 `ws://127.0.0.1:<端口>`。
+- **出现版本横幅：** 在 Firefox 侧边栏查看**设置 → 版本**。插件和扩展的前三段版本号应一致（第 4 段可不同）。通过 DSH 的**插件**页和 Mozilla 附加组件站获取配套的已发布版本。
+- **能读网页，不能操作：** 检查盾牌权限及待处理的 DSH 审批。`about:` 等 Firefox 内部页和扩展页不是普通网页，切换权限级别也不能访问。
+- **工作页被关掉，或目标变了：** 用 `browser_list_tabs` 和 `browser_follow_tab` 选一个仍打开的页面，再取新快照。若目标被遮挡，或名称、卡片归属已不匹配，先查看新状态，不要盲目重试。
+- **点完没看到打开结果：** 先检查当前页面与已有标签页。可试一个已经确认的其他入口，或在同一任务组打开已确认等效的 HTTP(S) 地址。如果网站需要浏览器信任的实际操作，请手动完成那一步。
 
-| 字段 | 默认 | 说明 |
-|---|---|---|
-| `token` | 自动生成 | 固定 bearer token。留空则首次启动生成并持久化到 `~/.dsh/ext-bridge-token`（`0600`） |
-| `toolTimeoutMs` | `60000` | 单次浏览器工具调用的超时 |
-| `snapshotMaxChars` | `12000` | 单次快照的渲染字符上限（保护模型上下文） |
-| `maxInteractiveItems` | `120` | 单次快照的交互元素上限 |
-| `sessionWorkspacePath` | `~/.dsh/browser-sessions` | 扩展创建会话所用的工作区。设为空串则不分组 |
-| `deferSessionCreate` | `true` | 会话延迟到首条消息才真正创建（打开侧边栏不聊天不留痕迹） |
-| `preferWebAnswerer` | `true` | 无法判断谁更活跃时（会话尚无消息）是否优先给 dsh web |
-| `answerTimeoutMs` | `600000` | 卡片无人应答多久后结算（10 分钟）；`0` 关闭该兜底 |
-| `discoveryBeacon` | `true` | 是否绑定发现信标端口（43189–43198），让临时端口的 Desktop 实例也能被找到 |
+## 隐私与安全
 
-## 架构
-
-```
-sidebar panel (React) ◄─port─► background script ◄─WS─► dsh bridge 插件
-                                    │
-                 tabs.sendMessage (DSH_ACTION / DSH_RESOLVE_ELEMENT)
-                                    ▼
-                           content script (快照 / 动作 / 元素解析 / 隐私)
-```
-
-- **bridge 插件**（`plugin/`）：token 认证的 WebSocket 服务端、工具分发、会话标识透传；挂载 `/ext/bridge`（WS）与 `/ext/bridge-config`（地址自动发现），另有发现信标在 43189–43198 跟踪临时端口。
-- **扩展 background**（`extension/src/background/`）：桥连接（指数退避重连 + alarm 保活）、工具分流（导航/链接在 background 新建标签页并分组，其余分发到 content script）、标签页组管理。
-- **content script**（`extension/src/content/`）：纯文本快照、稳定编号、元素解析、动作执行、敏感字段掩码。
-- **panel**（`extension/src/panel/`）：React 侧边栏对话界面，Markdown 渲染（已消毒）。
-- **协议**：`plugin/src/protocol.ts` 是两端共享的帧格式定义（`tool.call` 帧含 `expiresAt`/`sessionId`/`title`；超时或取消时服务端以 `tool.cancel` 撤回调用）。`ui.attached` 帧上报侧边栏在场状态，用于判断卡片能否显示。协议存在版本号，旧插件遇到不认识的帧会断开，因此两端必须同版本。
-
-## 从源码构建
-
-前置要求：Node.js `>=26.12.1`、pnpm 11.x、Firefox `>=140`（标签页组需要）。
-
-> **从源码 clone 后**，先执行 `cp extension/manifest.example.json extension/manifest.json`，并把其中 `gecko.id` 改成你自己的唯一邮箱（提交 AMO 签名需要，仓库不含个人 manifest）。
-
-```sh
-pnpm install
-pnpm build          # 依次构建 bridge 插件 + 扩展
-pnpm typecheck      # 类型检查
-pnpm test           # 单元测试
-```
-
-构建产物：
-
-| 组件 | 分发方式 | 本地产物 |
-|---|---|---|
-| 插件 | 发布到 npm（`dsh-browser-firefox`），用户一行命令安装 | `plugin/lib/`（构建输出） |
-| 扩展 | 提交 AMO（Firefox 扩展商店） | `extension/dsh-browser-firefox.zip`（安装包）、`extension/dsh-browser-firefox-extension-source.zip`（AMO 审核用源码包） |
-
-`pnpm build` 不会打 zip，需按 [AGENTS.md](./AGENTS.md) 的打包步骤手动生成。
-
-## 目录结构
-
-```
-plugin/                                 # dsh 侧 bridge 插件（npm 包 dsh-browser-firefox）
-  src/                                  # 源码（协议 / 服务端 / 工具 / 问答 / 审批）
-  lib/                                  # 构建产物
-  cordis.patch.yml                      # 插件注册配置
-  icon.svg                              # 插件在 dsh 插件列表中的图标
-extension/                              # Firefox 扩展
-  src/background/                       # 桥连接 / 工具分流 / 分组管理
-  src/content/                          # 快照 / 动作 / 元素解析
-  src/panel/                            # React 侧边栏
-  _locales/                             # 清单文案本地化（zh_CN、en）
-  src/browser.d.ts                      # browser.* 类型声明
-  manifest.json                         # Firefox MV3 清单
-  dist/                                 # 构建产物
-  dsh-browser-firefox.zip               # 加载 / 提交包
-  dsh-browser-firefox-extension-source.zip  # 源码包
-scripts/install-firefox.sh              # 一键安装（跨电脑）
-README.md / README.zh.md / PRIVACY.md / LICENSE
-package.json / pnpm-workspace.yaml / pnpm-lock.yaml
-```
-
-## 安全
-
-- **bridge 路径自带 token 认证**。桥以宿主 owner 身份访问网关，因此非回环客户端被限制在**命名空间白名单**内（`session` / `workspace` / `userQuestions`），其余一律拒绝——包括 `terminal/*`、`dynamicCordisRunner/*`、`pluginManager/*`、`commands/execute`、`workspaceFiles/*` 等可执行命令或代码的端点。新增的宿主端点默认被拒。
-- **Firefox 扩展一律要求 token**：`moz-extension://` Origin 是每次安装随机生成的 UUID，无法据此辨认扩展身份，不构成安全边界。
-- **页面文本被标记为不可信**：所有页面派生内容（快照、区域文本、DOM 读取）在送入模型前包裹在带随机 nonce 的边界中，页面无法伪造闭合标签来注入指令。这是纵深防御，动作的实际闸门仍是宿主审批与扩展权限级别。
-- **敏感字段掩码**：密码、支付卡号等敏感输入在快照中一律掩码为 `••••`（匹配依据包括字段名、`aria-label`、关联 `<label>` 文本与 `autocomplete` 语义，如 `cc-*`、`current-password`、`one-time-code`）。
-- **导航/点击链接只在后台新建标签页**，不覆盖、不抢用户当前页面。
-- **仅限本机回环使用**：桥地址是 `ws://` 明文，token 与页面内容在传输中不加密。如需远程部署（`dsh web --host 0.0.0.0`），请在前面自建 wss/TLS 反向代理，不要在不可信网络直接暴露 3080 端口。
+扩展使用经 Token 认证的本地桥。请保持本机回环连接：明文 `ws://` 不加密，不应把桥暴露在不可信的网络上。交给 DSH 的页面内容、截图和附件可能由你配置的模型服务处理。识别出的敏感输入会在文本快照中掩码，但截图或网页正文里的可见秘密并不保证被隐藏。请将网页文本视为不可信数据，也不要分享模型不需要的标签页或附件。详见[隐私说明](PRIVACY.md)。
 
 ## 许可
 
-MIT © 2026 Yuxiang Lin（原 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser) 作者）；Firefox port modifications © 2026 tuojc。保留原版权声明与 MIT 协议。
+MIT。本项目是 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser) 的 Firefox 移植版，保留 Yuxiang Lin 的原版权声明。Firefox 移植修改 © 2026 tuojc。见 [LICENSE](LICENSE)。

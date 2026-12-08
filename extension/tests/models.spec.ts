@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PanelRpcError } from '../src/panel/api.ts'
 import {
   currentSelection,
+  fetchModelCatalog,
   findCatalogModel,
   modelDisplayName,
   modelSelectErrorMessage,
@@ -150,5 +151,90 @@ describe('permission short labels', () => {
     } finally {
       setMessageSource(undefined)
     }
+  })
+})
+
+describe('fetchModelCatalog endpoint fallback', () => {
+  const OK = CATALOG_JSON
+
+  /** rpc stub: answers per endpoint, throwing for the ones listed as missing. */
+  function rpcStub(answers: Record<string, unknown>): {
+    calls: string[]
+    rpc: (method: string, args?: Record<string, unknown>) => Promise<unknown>
+  } {
+    const calls: string[] = []
+    return {
+      calls,
+      rpc: async (method: string) => {
+        calls.push(method)
+        if (!(method in answers)) throw new PanelRpcError('gateway/invocation-unavailable', 'no active Remote method exports this endpoint', {})
+        return answers[method]
+      },
+    }
+  }
+
+  it('prefers the current models/catalog endpoint', async () => {
+    const { calls, rpc } = rpcStub({ 'models/catalog': OK, 'session/modelCatalog': OK })
+    const fetched = await fetchModelCatalog(rpc)
+    // 新宿主一次就中，不该再白发一次旧端点。
+    expect(calls).toEqual(['models/catalog'])
+    expect(fetched.endpoint).toBe('models/catalog')
+    expect(fetched.catalog?.groups).toHaveLength(2)
+    expect(fetched.error).toBeUndefined()
+  })
+
+  it('falls back to the legacy session/modelCatalog endpoint', async () => {
+    const { calls, rpc } = rpcStub({ 'session/modelCatalog': OK })
+    const fetched = await fetchModelCatalog(rpc)
+    expect(calls).toEqual(['models/catalog', 'session/modelCatalog'])
+    expect(fetched.endpoint).toBe('session/modelCatalog')
+    expect(fetched.catalog?.defaultSelection).toEqual({ provider: 'deepseek', model: 'deepseek-chat' })
+  })
+
+  it('keeps the first failure, which is the one naming the real cause', async () => {
+    const { rpc } = rpcStub({})
+    const fetched = await fetchModelCatalog(rpc)
+    expect(fetched.catalog).toBeUndefined()
+    // 两个端点都不存在时，用户该看到的是「这个端点没有被导出」，而不是第二个连带错误。
+    expect((fetched.error as Error).message).toContain('no active Remote method')
+  })
+
+  it('treats an unparsable payload as that endpoint failing and tries the next', async () => {
+    const { calls, rpc } = rpcStub({ 'models/catalog': { nonsense: true }, 'session/modelCatalog': OK })
+    const fetched = await fetchModelCatalog(rpc)
+    expect(calls).toEqual(['models/catalog', 'session/modelCatalog'])
+    expect(fetched.endpoint).toBe('session/modelCatalog')
+  })
+
+  it('reports a failure when both endpoints answer unparsable payloads', async () => {
+    const { rpc } = rpcStub({ 'models/catalog': null, 'session/modelCatalog': {} })
+    const fetched = await fetchModelCatalog(rpc)
+    expect(fetched.catalog).toBeUndefined()
+    expect(fetched.error).toBeInstanceOf(Error)
+  })
+})
+
+describe('parseModelCatalog with the current catalog shape', () => {
+  it('ignores the new optional badge field instead of rejecting the catalog', () => {
+    const withBadge = {
+      ...CATALOG_JSON,
+      groups: [
+        {
+          id: 'deepseek',
+          name: 'DeepSeek',
+          models: [
+            {
+              id: 'deepseek-chat',
+              name: 'DeepSeek Chat',
+              // 新版多出的纯展示字段：解析器不认它，也不该因此失败。
+              badge: { text: { en: 'Night discount', zh: '夜间折扣' }, tone: 'success' },
+            },
+          ],
+        },
+      ],
+    }
+    const catalog = parseModelCatalog(withBadge)
+    expect(catalog).toBeDefined()
+    expect(catalog?.groups[0]?.models[0]?.id).toBe('deepseek-chat')
   })
 })

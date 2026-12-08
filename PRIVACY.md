@@ -1,23 +1,21 @@
 # 隐私说明（Privacy Policy）
 
-## 数据收集声明
+适用于 dsh 浏览器助手（Firefox 扩展）及配套的 DeepSeek Harness（DSH）桥插件。
 
-本扩展（dsh 浏览器助手，Firefox 版）**不收集、不存储、不上传任何用户数据到第三方服务器**。
+## 数据流向
 
-- **manifest 声明**：`data_collection_permissions.required = ["none"]`（不收集数据）。
-- **网页内容**：仅在用户主动调用工具（如 `browser_snapshot`）时读取，通过**本机回环连接**（`127.0.0.1`）发送给本地运行的 DeepSeek Harness，再由用户在 Harness 中配置的模型 API 处理。网页内容不离开用户的设备与用户主动选择的模型服务之外。
-- **认证信息**：bridge 的 bearer token 生成于本机 `~/.dsh/ext-bridge-token`（`0600` 权限），仅用于本地扩展 ↔ 本地 Harness 的鉴权，不收集、不上传。
-- **本地存储**：扩展仅在本机 `browser.storage.local` 保存设置（桥地址、token、页面共享偏好），不涉及远程。
-- **敏感字段**：密码、支付卡号等敏感输入在快照中一律掩码为 `••••`，不出页面。识别依据包括字段 `id`/`name`/`aria-label`、关联 `<label>` 文本以及 `autocomplete` 语义（`cc-*`、`current-password`、`new-password`、`one-time-code` 等）。
-- **截图与图片附件**：`browser_screenshot` 与用户主动添加的图片附件经本机回环存入本地 Harness 的附件库，随用户配置发送给模型服务；扩展不在本地磁盘保存任何截图临时文件。
-- **文档附件**：用户主动选择的任意文件原样存入本地 DSH 附件存储，扩展不在本地解析其内容。只有 DSH 读取文件或模型处理时，相应内容才按用户配置交由模型服务处理。
+- **没有扩展遥测。** 扩展的 manifest 声明 `data_collection_permissions.required = ["none"]`。扩展不向项目维护者发送浏览数据、会话或附件。扩展后台启动时会向 Mozilla Add-ons 查询公开的版本信息；请求不包含网页内容、会话内容或桥 token。
+- **浏览器工具结果。** 在权限允许时，DSH 调用浏览器工具，可取得网页 URL、标题、文本、控件信息、表单摘要或截图等。扩展通过配置的 WebSocket 桥把结果发给 DSH；默认自动发现本机回环地址。如果配置了远程桥，这些结果和侧边栏会话数据会传到该 DSH 主机。DSH 可按其会话和模型配置把相关内容提供给所选模型；使用在线模型时，数据可能离开本机并由该服务处理。
+- **页面敏感字段。** 文本快照通过字段类型、`autocomplete`、名称和标签等线索识别密码、卡号等敏感字段；只报告是否填写，不回显识别到的原值。这不是对网页文本的全面脱敏。**截图是浏览器渲染的像素，不做字段掩码，也不遮挡页面中已经显示的私人信息。** 截图交给 DSH 附件服务保存并作为图像返回，扩展不生成临时截图文件。
+- **用户添加的附件。** 发送消息时，图片通过 DSH 的多模态输入处理；其他文件通过仅限回环连接的 `bridge/stageFile` 原样交给 DSH 文件上传服务（单文件最多 20 MiB），消息以凭证引用文件。扩展不解析文档，也不把正文拼进消息；DSH 的文件工具和技能可读取文件，读取到的内容可能按模型配置提供给模型。
+- **存储。** Firefox 的 `browser.storage.local` 保存桥地址、token、浏览器权限级别，以及侧边栏上次所选会话的标识和关联。未配置固定 token 时，插件在 DSH 主目录生成或复用 `ext-bridge-token`（通常在 `~/.dsh/`，生成时权限设为 `0600`）。会话历史和上传内容由 DSH 管理；没有扩展临时截图文件不代表 DSH 附件库会在查看后删除截图。
 
-## 安全
+## 连接与权限
 
-- **桥路径自带 token 认证**。桥以宿主 owner 身份访问网关，因此非回环客户端被限制在**命名空间白名单**内（`session` / `workspace` / `userQuestions`）；`terminal/*`、`dynamicCordisRunner/*`、`pluginManager/*`、`commands/execute`、`workspaceFiles/*` 等可执行命令或代码的端点一律拒绝，新增的宿主端点默认被拒。
-- **Firefox 扩展一律要求 token**：`moz-extension://` Origin 是每次安装随机生成的 UUID，不构成身份边界。
-- **页面文本被视为不可信数据**：所有页面派生内容（快照、区域文本、DOM 读取）在送入模型前被包裹在带随机 nonce 的边界标签中，页面无法伪造闭合标签来注入指令。这是纵深防御，动作的实际闸门仍是宿主审批与扩展权限级别。
+- **Firefox 连接必须提供 bearer token**，包括回环连接；随机的 `moz-extension://` Origin 不能作为身份凭证。`ws://` 不加密；不要将明文桥暴露给不可信网络。若自行部署远程连接，应使用受信的 `wss://` 配置，并确保代理不会把远程客户端交给桥时伪装成回环对端，因为权限判断取决于桥看到的连接来源。
+- **桥按连接来源限制宿主 API。** 桥以 DSH owner 身份调用网关。回环连接不受下面的命名空间限制；非回环连接只允许 `session`、`workspace`、`userQuestions` 命名空间，并显式拒绝 `session/openWorkspacePath`。`terminal/*`、`pluginManager/*`、`dynamicCordisRunner/*`、`commands/execute`、`workspaceFiles/*` 和插件本地的 `bridge/*` RPC 等均不对非回环连接开放。远程连接不等同于本机连接的全部功能。
+- **网页内容是不可信数据。** 桥给快照、网页文本等工具结果加上不可信内容标记；这是额外保护，不代替宿主审批或扩展盾牌权限。盾牌默认为只读，可以锁定或显式允许读写。
 
 ## 联系方式
 
-（提交 AMO 时请填写你的联系方式。）
+如有隐私问题，请通过 [项目问题跟踪器](https://github.com/tuojc/dsh-browser-firefox/issues) 联系维护者。请勿在公开 issue 中贴 token、带私人信息的截图或会话记录。

@@ -1,44 +1,21 @@
 # dsh-browser-firefox
 
-[English](README.md) | 中文
+[English](README.md) | [中文](README.zh.md)
 
-[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）的 Firefox 浏览器操作 bridge 插件。与 Firefox 扩展「[DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)」配套使用，让模型读取并操作你正在使用的 Firefox 标签页（登录态保留、后台静默新开标签页、会话级标签页组）。
+[DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）的 Firefox 桥接插件。在平时使用的 Firefox 中读取和操作网页，也可在扩展侧边栏与 DSH 对话。
 
-完整文档与源码：<https://github.com/tuojc/dsh-browser-firefox>
+## 快速开始
 
-## 安装
+需要 **Firefox 140 或更新版本**，以及 **DSH 0.2.3-alpha 系列**（该系列的 **0.2.3-alpha.2** 或更新版本）。插件与扩展的前三段版本号应一致。
 
-需要 dsh **≥ 0.2.3-alpha.2**；配套 Firefox 扩展需与本插件的前三段版本号一致，否则侧边栏会出现版本横幅。
+1. 在 DSH 中打开**插件 → 添加插件**，输入 `dsh-browser-firefox`，安装并启用已发布的插件包。
+2. 从 Mozilla 附加组件站安装配套扩展 [DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)。
+3. 在 Firefox 扩展侧边栏打开**设置**，把 `~/.dsh/ext-bridge-token` 文件的内容粘贴到 **Token** 栏，**桥地址**留空以自动发现本机服务，再点击**保存并连接**。请妥善保管 Token。
 
-```sh
-dsh plugin --profile web add dsh-browser-firefox@latest
-```
+## 文档
 
-安装后重启 `dsh web` 生效。首次启动会在 `~/.dsh/ext-bridge-token` 生成 bearer token（`0600` 权限）。
-
-## 配套扩展与 token
-
-1. 从 AMO 安装 Firefox 扩展：[DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)（也可在 AMO 搜索「dsh 浏览器助手」）。
-2. 打开扩展侧边栏 → 设置 → 把 `~/.dsh/ext-bridge-token` 的内容粘贴到 Token 一栏 → 保存并连接（桥地址留空即可自动探测 3080/3081/3090 与发现信标段 43189–43198）。
-
-> Firefox 的 `moz-extension://` Origin 是每次安装随机生成的 UUID，不构成身份边界，因此 0.3.1 起 Firefox 客户端必须出示 token（与上游 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser) 同步的安全收紧）。
-
-## 提供的工具
-
-`browser_snapshot`（结构化文本快照，支持 `delta` / `region` / iframe 聚合）、`browser_click`、`browser_type`、`browser_press`、`browser_scroll`、`browser_navigate`（后台新标签页）、`browser_back` / `browser_forward` / `browser_reload`、`browser_get_text`、`browser_wait`、`browser_evaluate`（受限预编译 DOM 操作，非任意 JS）、`browser_screenshot`（视觉兜底，图像作为原生图像块进模型上下文）、`browser_list_tabs`、`browser_open_tab`、`browser_follow_tab`、`browser_close_tab`。
-
-共 17 个工具。页面渲染为带编号交互元素清单的文本；截图存入宿主附件库并以**原生图像块**返回给模型，不产生本地临时文件。
-
-## 交互卡片
-
-宿主发起的 `ask_user_question` 与权限审批，卡片会推给扩展侧边栏——但**只在侧边栏是你最近操作的那一侧时**。插件按「本会话最后一条消息从哪发出」判断归属：侧边栏发的经过桥（插件直接看到），dsh web 发的只留在宿主日志里，通过消息的 `rpcId` 归因区分。侧边栏未打开时一律交给 dsh web。
-
-`answerTimeoutMs`（默认 10 分钟）保底：无人应答的卡片会被结算，不会永久占用回合。
-
-## 安全
-
-桥以宿主 owner 身份访问网关，因此非回环客户端被限制在命名空间白名单内（`session` / `workspace` / `userQuestions`），`terminal/*`、`dynamicCordisRunner/*`、`pluginManager/*` 等可执行端点默认拒绝。页面派生文本在送入模型前包裹在带随机 nonce 的不可信边界中。
+浏览器工具、权限、任务分组、附件和排错方法见[公开使用指南](https://github.com/tuojc/dsh-browser-firefox/blob/HEAD/README.zh.md)，数据处理方式见[隐私说明](https://github.com/tuojc/dsh-browser-firefox/blob/HEAD/PRIVACY.md)。
 
 ## 许可
 
-MIT。本项目是 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser) 的 Firefox 移植版，保留原作者版权。
+MIT。本项目移植自 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser)，保留原版权声明。

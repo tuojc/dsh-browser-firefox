@@ -44,6 +44,8 @@ import { withSessionWorkspace, type RpcDispatch } from './session-workspace.ts'
 import { resolveToken } from './token.ts'
 import { createGatewayPeer } from './gateway-peer.ts'
 import { stageBridgeFile, type HostFileUploads } from './file-stage.ts'
+import { BrowserPermissionPrompt, PERMISSION_REPLACEMENT, PERMISSION_SECTION_NAME } from './permission-prompt.ts'
+import { VisionGuidance, type LlmModelInfoReader } from './vision-guidance.ts'
 import { ExtensionSessionRegistry, FollowedSessions, SessionActivity, resolveInteractionOwnership, type DelegateReason } from './extension-sessions.ts'
 import { asQuestionAnswerArgs, QuestionBridge } from './questions.ts'
 import { ApprovalBridge, asApprovalDecisionArgs } from './approvals.ts'
@@ -322,6 +324,37 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     push: (frame) => { server.push(frame) },
     answerTimeoutMs: resolved.answerTimeoutMs,
   })
+  const permissionPrompt = new BrowserPermissionPrompt()
+  type PermissionPromptScope = {
+    systemPrompt: {
+      section(section: {
+        name: string
+        order: number
+        text: () => string
+        replacement: string
+      }): () => void
+    }
+    effect(fn: () => () => void, label: string): void
+  }
+  const registerPermissionSection = (scope: PermissionPromptScope): void => {
+    scope.effect(() => scope.systemPrompt.section({
+      name: PERMISSION_SECTION_NAME,
+      order: 150,
+      text: () => permissionPrompt.text(),
+      replacement: PERMISSION_REPLACEMENT,
+    }), 'browser: permission prompt')
+  }
+  const inject = (ctx as unknown as {
+    inject?: (deps: readonly string[], callback: (scope: PermissionPromptScope) => void) => void
+  }).inject
+  if (typeof inject === 'function') {
+    inject.call(ctx, ['systemPrompt'], registerPermissionSection)
+  } else {
+    const systemPrompt = (ctx as unknown as {
+      get?: (name: string) => PermissionPromptScope['systemPrompt'] | undefined
+    }).get?.('systemPrompt')
+    if (systemPrompt !== undefined) registerPermissionSection({ systemPrompt, effect: ctx.effect })
+  }
   const server = new BridgeServer({
     token: tokenRes.token,
     dispatchRpc: notingDispatchRpc,
@@ -360,6 +393,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       const uploads = (ctx as unknown as { get(name: string): HostFileUploads | undefined }).get('fileUploads')
       return stageBridgeFile(args, signal, uploads)
     },
+    setPermission: (level) => permissionPrompt.set(level),
     onConnectionLost: () => {
       questions.delegateAll()
       approvals.delegateAll()
@@ -558,16 +592,33 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     return () => { for (const dispose of disposers.values()) dispose() }
   }, 'bridge-browser: browser tools')
 
-  // Optional system-prompt contribution: a one-line hint only — the model is
-  // told to fetch snapshots on demand instead of hoarding page text.
+  // Optional system-prompt contribution. The wording depends on whether the
+  // selected route can read images: telling a vision route that screenshots
+  // are a last resort taught models to stay on text even when one capture was
+  // the obvious answer. The capability is resolved from the host's model
+  // catalog and cached, so the section never blocks a step on it.
+  const vision = new VisionGuidance()
+  ctx.effect(() => ctx.on('agent/pre-step', (payload, next) => {
+    const selection = payload.modelSelection as { provider?: unknown; model?: unknown } | undefined
+    const provider = typeof selection?.provider === 'string' ? selection.provider : undefined
+    const model = typeof selection?.model === 'string' ? selection.model : undefined
+    vision.observe(
+      payload.agent?.id,
+      provider,
+      model,
+      ctx.get('llm') as LlmModelInfoReader | undefined,
+      payload.signal,
+    )
+    // Pure observer: the probe is fire-and-forget and never delays the step.
+    return next()
+  }, { global: true }), 'bridge-browser: probe model vision capability')
+
   const systemPrompt = ctx.get('systemPrompt')
   if (systemPrompt !== undefined) {
     ctx.effect(() => systemPrompt.section({
       name: 'tool:bridge-browser',
       order: 107,
-      text: 'A browser bridge may be connected. To read or operate the user\'s active browser page, call browser_snapshot '
-        + '(text-only; numbered items are the click/type targets). For content that defies text (images, charts, captchas), '
-        + 'call browser_screenshot: the image is returned to you directly. Never assume page content you have not snapshot.',
+      text: (assemble) => vision.text(assemble.session?.id),
     }), 'bridge-browser: system prompt section')
   }
 

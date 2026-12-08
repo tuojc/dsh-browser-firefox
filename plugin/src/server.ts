@@ -230,6 +230,8 @@ export interface BridgeServerDeps {
    * rather than delegated away.
    */
   onConnectionReplaced?: () => void
+  /** Plugin-local endpoint `bridge/permissionChanged`: accept one browser permission level. */
+  setPermission: (level: unknown) => boolean
   /**
    * Test seam: force the remote address seen by the privilege gate. The
    * sandbox cannot bind arbitrary loopback literals, so the non-loopback
@@ -674,6 +676,16 @@ export class BridgeServer {
           error: { code: 'stage-file-failed', message: error instanceof Error ? error.message : String(error) },
         })
       }
+      return
+    }
+    if (frame.method === 'bridge/permissionChanged') {
+      const accepted = this.deps.setPermission(frame.args.level)
+      sendFrame(conn.ws, {
+        t: 'rpc.result',
+        id: frame.id,
+        ok: true,
+        value: accepted ? { accepted: true } : { accepted: false, reason: 'bad-level-or-unchanged' },
+      })
       return
     }
     try {

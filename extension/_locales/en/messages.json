@@ -322,6 +322,14 @@
     "message": "Click an element",
     "description": "browser_click 的界面标签"
   },
+  "tool.browser_hover": {
+    "message": "Hover an element",
+    "description": "browser_hover 的界面标签"
+  },
+  "tool.browser_drag": {
+    "message": "Drag",
+    "description": "browser_drag 的界面标签"
+  },
   "tool.browser_type": {
     "message": "Fill a field",
     "description": "browser_type 的界面标签"
@@ -739,7 +747,7 @@
     "description": "权限拒绝：写操作"
   },
   "bg.deny.reason": {
-    "message": "The current permission level is \"$1\", so $2. Open the shield menu in the sidebar to change the level.",
+    "message": "The permission level is \"$1\", so $2. Switch the shield menu in the composer to Read-write, then retry.",
     "description": "权限拒绝原因（$1 级别，$2 被拒动作）"
   },
   "bg.notConnected": {

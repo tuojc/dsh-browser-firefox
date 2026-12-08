@@ -9,6 +9,7 @@
  */
 
 import type { ToolError } from 'dsh-browser-firefox/src/protocol.ts'
+import { describeFrames, resolveFrame, type FrameInfo } from './frames.ts'
 import { waitForTabComplete } from './tab-utils.ts'
 
 /** A tool call from the bridge. */
@@ -62,9 +63,63 @@ async function injectContentScript(tabId: number, frameId = 0): Promise<void> {
   }
 }
 
-async function sendAction(tabId: number, call: ToolCall, frameId = 0): Promise<unknown> {
+type ContentMode = 'DSH_ACTION' | 'DSH_RESOLVE_ELEMENT' | 'DSH_VIEWPORT' | 'DSH_SCREENSHOT_CLICK'
+
+async function sendAction(tabId: number, call: ToolCall, frameId: number, mode: ContentMode): Promise<unknown> {
   // 始终显式指定 frame：iframe 里也可能注入了 content script，缺省会多帧竞争响应。
-  return browser.tabs.sendMessage(tabId, { type: 'DSH_ACTION', action: call.name, args: call.args }, { frameId })
+  return browser.tabs.sendMessage(tabId, { type: mode, action: call.name, args: call.args }, { frameId })
+}
+
+/** Send directly to the captured document: no reload, lazy injection or retry. */
+export async function sendBoundScreenshotClick(tabId: number, call: ToolCall): Promise<ToolAnswer> {
+  try {
+    const response = await sendAction(tabId, call, 0, 'DSH_SCREENSHOT_CLICK')
+    if (isToolAnswer(response)) return response
+  } catch {
+    // A click might already have navigated and torn down the reply port.
+  }
+  return unavailable('截图对应页面已不可用，点击未获确认，请重新截图核对。')
+}
+
+/**
+ * Resolve a `frame` argument to a live frame id for one tab.
+ *
+ * On failure the answer already carries the tab's current frame list, so the
+ * caller can retry without spending a snapshot round to rediscover ids that
+ * Firefox just replaced.
+ *
+ * @param tabId - the tab whose frames are searched.
+ * @param frame - the raw argument (`0`, an id, or a URL substring).
+ * @returns a frame id, or the error answer to send back.
+ */
+async function resolveFrameId(tabId: number, frame: unknown): Promise<number | ToolAnswer> {
+  // 主帧不需要枚举：绝大多数调用都是主帧，省掉一次 webNavigation 往返。
+  const isMain = frame === undefined || frame === null || frame === 0 || frame === ''
+  const frames: FrameInfo[] = isMain ? [{ frameId: 0 }] : await listFrames(tabId)
+  const resolution = resolveFrame(frame, frames)
+  if (resolution.kind === 'resolved') return resolution.frameId
+  return {
+    ok: false,
+    error: {
+      code: resolution.kind === 'bad-args' ? 'bad-args' : 'action-failed',
+      message: `${resolution.reason}；${describeFrames(resolution.available)}。请重新 browser_snapshot 或用 iframe 的 URL 片段定位。`,
+    },
+  }
+}
+
+/**
+ * The tab's frames, with the main frame always present.
+ * @param tabId - tab to enumerate.
+ * @returns frame descriptors; a failed lookup degrades to the main frame only.
+ */
+async function listFrames(tabId: number): Promise<FrameInfo[]> {
+  // webNavigation 在精简环境（测试桩、旧宿主）里可能缺席：退化成只有主帧，
+  // 于是编号定位会以「not-found + 当前没有 iframe」回答，而不是崩掉。
+  const navigation = (browser as { webNavigation?: typeof browser.webNavigation }).webNavigation
+  if (navigation === undefined) return [{ frameId: 0 }]
+  const frames = await navigation.getAllFrames({ tabId }).catch(() => null)
+  if (frames === null || frames.length === 0) return [{ frameId: 0 }]
+  return frames.map((entry) => ({ frameId: entry.frameId, ...(entry.url === undefined ? {} : { url: entry.url }) }))
 }
 
 function unavailable(message: string): ToolAnswer {
@@ -178,7 +233,8 @@ export async function dispatchToolCall(
   call: ToolCall,
   budget?: ContentBudget,
   tabId?: number,
-  frameId = 0,
+  frame: unknown = 0,
+  mode: Exclude<ContentMode, 'DSH_SCREENSHOT_CLICK'> = 'DSH_ACTION',
 ): Promise<ToolAnswer> {
   // 优先用「工作 tab」（navigate/点击链接新建的 tab，静默操作）；
   // 若工作 tab 已关闭（失效），回退到当前活动 tab。
@@ -205,8 +261,11 @@ export async function dispatchToolCall(
   } else if (tab.status === 'loading') {
     await waitForTabComplete(tab.id)
   }
+  // frame 可以是编号，也可以是 URL 片段——编号会随导航失效，URL 不会。
+  const frameId = await resolveFrameId(tab.id, frame)
+  if (typeof frameId !== 'number') return frameId
   try {
-    const response = await sendAction(tab.id, call, frameId)
+    const response = await sendAction(tab.id, call, frameId, mode)
     return isToolAnswer(response) ? response : unavailable('页面内容脚本返回了无效响应')
   } catch {
     // Manifest content scripts do not run retroactively in tabs that were
@@ -220,7 +279,7 @@ export async function dispatchToolCall(
       if (budget !== undefined) {
         await browser.tabs.sendMessage(tab.id, { type: 'DSH_BUDGET', budget }, { frameId })
       }
-      const response = await sendAction(tab.id, call, frameId)
+      const response = await sendAction(tab.id, call, frameId, mode)
       return isToolAnswer(response) ? response : unavailable('页面内容脚本返回了无效响应')
     } catch (cause) {
       console.error('[dsh-browser] content script injection failed:', cause)

@@ -13,17 +13,17 @@
 Add dsh-browser-firefox to 🔌 单插件
 ```
 
-## 二、PLUGINS.md 追加行（在 `## 🔌 单插件` 表格末尾追加）
+## 二、目录表格行（可复用）
 
 > 表格列为：`| 插件 | 仓库 | 说明 | 运行级 |`
 >
-> ✅ 仓库地址已填好：`tuojc/dsh-browser-firefox`
+> 以下为更新后的参考文案，不是第 277 号 PR 的原文，也不代表目录已更新。
 
 ```markdown
-| dsh-browser-firefox | [tuojc/dsh-browser-firefox](https://github.com/tuojc/dsh-browser-firefox) | Firefox 浏览器控制（插件 + Firefox 扩展两件套）：DSH 插件经 token 认证 WebSocket 驱动用户自己的 Firefox，文本优先工具集——快照/点击/输入/按键/滚动/导航/前进后退/标签栈/取文本/等待，截图仅作视觉兜底且看完即清理；每会话一个 tab group（新旧标签全归组、检测复用不出组），新 tab 自动跟随，Firefox MV3 CSP 下 evaluate 用预编译操作（无任意 JS）；自 Lum1104/dsh-browser（MIT）移植，Firefox 扩展已在 AMO 上架：[DSH 浏览器助手](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) | 待测 |
+| dsh-browser-firefox | [tuojc/dsh-browser-firefox](https://github.com/tuojc/dsh-browser-firefox) | DSH 宿主插件 + Firefox 扩展，通过 token 认证的 WebSocket 操作用户自己的 Firefox。结构化快照用于精确定位；支持图像输入的模型可直接读取截图。模型按任务选择标签组，来源明确的派生页可继承来源组。扩展见 [Mozilla Add-ons](https://addons.mozilla.org/firefox/addon/dsh-browser-firefox/)。 | 待测 |
 ```
 
-## 三、PR 正文
+## 三、目录说明正文（可复用）
 
 ```markdown
 ## 插件信息
@@ -38,17 +38,13 @@ Add dsh-browser-firefox to 🔌 单插件
 DSH 浏览器控制插件的 Firefox 版（一个 DSH 插件 + 一个 Firefox 扩展），自
 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser)（MIT）移植。
 
-- 插件经 token 认证 WebSocket 桥接，驱动用户自己的 Firefox（不远程控浏览器）
-- 文本优先工具集：browser_snapshot / click / type / press / scroll / navigate /
-  back / forward / reload / get_text / wait / list_tabs / evaluate（预编译操作）
-- 截图仅作视觉兜底（browser.tabs.captureTab），临时文件看完自动清理
-- 每个会话固定一个 tab group：导航新建 tab 归入组内，组内同 URL 复用，
-  点击打开的新 tab 自动跟随
-- Firefox MV3 兼容：原生 browser.* API（tabs.group / tabGroups，需 Firefox 140+），
-  CSP 下无 eval / new Function
+- 插件与扩展经 token 认证的 WebSocket 桥接，默认在本机回环连接；通过扩展的盾牌菜单控制浏览器权限。
+- 结构化快照可按编号定位控件；图像路由可直接读取由 DSH 附件服务保存的原生截图。提供点击、悬停、拖拽、滚动及条件等待等工具。
+- 标签按任务分组，不按域名推断；可沿用当前组或显式选择新组、命名组。同一组内复用 URL，切换已有标签不移动分组。
+- 侧边栏可继续会话并处理提问与审批；DOM 工具使用预编译操作，不执行任意 JavaScript。需要 Firefox 140+。
 
-**Firefox 扩展已上架 Mozilla Add-ons（AMO）**：
-https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/
+Firefox 扩展的公开版本见 Mozilla Add-ons（AMO）：
+https://addons.mozilla.org/firefox/addon/dsh-browser-firefox/
 
 ## 运行级
 

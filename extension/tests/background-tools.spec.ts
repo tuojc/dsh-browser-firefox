@@ -26,14 +26,21 @@ function mockChrome(options: {
     addListener: vi.fn((fn: (tabId: number, changeInfo: { status?: string }) => void) => { listeners.add(fn) }),
     removeListener: vi.fn((fn: (tabId: number, changeInfo: { status?: string }) => void) => { listeners.delete(fn) }),
   }
+  // frame 传入编号时 dispatch 会先枚举当前帧列表，确认该编号仍存在。
+  const getAllFrames = vi.fn(async () => [
+    { frameId: 0, url: 'https://example.com' },
+    { frameId: 3, url: 'https://example.com/three' },
+    { frameId: 5, url: 'https://example.com/five' },
+  ])
   const api = {
     tabs: { query, sendMessage, get: vi.fn(async () => options.tab), reload, onUpdated },
     scripting: { executeScript },
+    webNavigation: { getAllFrames },
   }
   vi.stubGlobal('chrome', api)
   // 生产环境跑在 Firefox（browser.* 原生 API）；测试里两者指向同一 mock。
   vi.stubGlobal('browser', api)
-  return { executeScript, query, sendMessage, reload, listeners }
+  return { executeScript, query, sendMessage, reload, listeners, getAllFrames }
 }
 
 afterEach(() => {
@@ -71,6 +78,24 @@ describe('dispatchToolCall', () => {
 
     await expect(dispatchToolCall(CALL, undefined, undefined, 3)).resolves.toEqual(OK)
     expect(chromeMock.sendMessage).toHaveBeenCalledWith(7, expect.objectContaining({ type: 'DSH_ACTION' }), { frameId: 3 })
+  })
+
+  it('resolves an iframe by URL substring instead of a numeric id', async () => {
+    const chromeMock = mockChrome({ tab: { id: 7, url: 'https://example.com' } })
+
+    // 编号会随导航失效，URL 片段不会——这是 AstroCollab 上反复踩到的点。
+    await expect(dispatchToolCall(CALL, undefined, undefined, 'five')).resolves.toEqual(OK)
+    expect(chromeMock.sendMessage).toHaveBeenCalledWith(7, expect.objectContaining({ type: 'DSH_ACTION' }), { frameId: 5 })
+  })
+
+  it('reports a stale iframe id with the frames the tab has now', async () => {
+    mockChrome({ tab: { id: 7, url: 'https://example.com' } })
+
+    const answer = await dispatchToolCall(CALL, undefined, undefined, 999)
+    expect(answer.ok).toBe(false)
+    expect(answer.error?.message).toContain('999')
+    // 必须直接把当前可用的 frame 列出来，否则模型还要再花一轮快照拿新 id。
+    expect(answer.error?.message).toContain('#3')
   })
 
   it('injects into the requested iframe only when recovering', async () => {

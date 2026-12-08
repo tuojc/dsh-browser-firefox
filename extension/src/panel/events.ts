@@ -114,6 +114,8 @@ export function rowFromEvent(event: SessionEventView): Row | null {
 const TOOL_LABEL_KEYS: Record<string, MessageKey> = {
   browser_snapshot: 'tool.browser_snapshot',
   browser_click: 'tool.browser_click',
+  browser_hover: 'tool.browser_hover',
+  browser_drag: 'tool.browser_drag',
   browser_type: 'tool.browser_type',
   browser_press: 'tool.browser_press',
   browser_scroll: 'tool.browser_scroll',

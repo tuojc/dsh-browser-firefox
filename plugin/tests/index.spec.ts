@@ -123,9 +123,10 @@ describe('apply', () => {
     const probe: Probe = { listeners: new Map(), logs: [] }
     await apply(stubContext(probe), { token: 'fixed-token', ...VALID, sessionWorkspacePath: '' })
     // session/event is the last-active-UI tracker: it attributes prompts that
-    // did not come through the bridge to dsh web.
+    // did not come through the bridge to dsh web. agent/pre-step fills the
+    // vision-capability cache from the step's model selection.
     expect([...probe.listeners.keys()].sort())
-      .toEqual(['approval/request', 'session/event', 'user-questions/request', 'webserver/authorize'])
+      .toEqual(['agent/pre-step', 'approval/request', 'session/event', 'user-questions/request', 'webserver/authorize'])
 
     const next = vi.fn(async () => ({ answers: [] }))
     for (const event of ['user-questions/request', 'approval/request']) {

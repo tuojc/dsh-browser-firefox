@@ -36,7 +36,7 @@ describe('registerBrowserTools', () => {
     const exec = { signal: new AbortController().signal }
     const result = await (tool.definition.execute as (args: unknown, e: { signal: AbortSignal }) => Promise<unknown>)({ index: 3 }, exec)
     expect(requestTool).toHaveBeenCalledWith('browser_click', { index: 3 }, exec.signal, 1_000)
-    expect(result).toEqual({ text: 'ok' })
+    expect(result).toEqual({ text: expect.stringContaining('<UNTRUSTED_PAGE_CONTENT') })
   })
 
   it('normalizes snapshot args (delta/region omitted when absent)', async () => {
@@ -50,6 +50,19 @@ describe('registerBrowserTools', () => {
     expect(requestTool).toHaveBeenLastCalledWith('browser_snapshot', {}, exec.signal, 1_000)
     await (tool.definition.execute as (args: unknown, e: { signal: AbortSignal }) => Promise<unknown>)({ delta: true, region: 'main' }, exec)
     expect(requestTool).toHaveBeenLastCalledWith('browser_snapshot', { delta: true, region: 'main' }, exec.signal, 1_000)
+  })
+
+  it('forwards opt-in new-tab observation and identifies old-extension replies', async () => {
+    const { ctx, bridge, requestTool, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const definition = registered.find((entry) => entry.name === 'browser_click')!.definition
+    const execute = definition.execute as (args: unknown, exec: { signal: AbortSignal }) => Promise<{ text: string }>
+    const exec = { signal: new AbortController().signal }
+    const args = { index: 3, expectNewTab: true }
+    expect((await execute(args, exec)).text).toContain('未返回新标签观察结果')
+    expect(requestTool).toHaveBeenLastCalledWith('browser_click', args, exec.signal, 1_000)
+    requestTool.mockResolvedValueOnce({ text: '未观察到新标签', newTab: { status: 'none' } })
+    expect((await execute(args, exec)).text).not.toContain('未返回新标签观察结果')
   })
 
   it('executes every remaining tool with mapped args', async () => {
@@ -68,11 +81,20 @@ describe('registerBrowserTools', () => {
 
     await run('browser_press', { key: 'Enter' })
     expect(requestTool).toHaveBeenLastCalledWith('browser_press', { key: 'Enter' }, exec.signal, 1_000)
+    await run('browser_press', { key: 's', modifiers: ['Ctrl'] })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_press', { key: 's', modifiers: ['Ctrl'] }, exec.signal, 1_000)
 
     await run('browser_scroll', { direction: 'down', amount: 200 })
     expect(requestTool).toHaveBeenLastCalledWith('browser_scroll', { direction: 'down', amount: 200 }, exec.signal, 1_000)
     await run('browser_scroll', { direction: 'top' })
     expect(requestTool).toHaveBeenLastCalledWith('browser_scroll', { direction: 'top' }, exec.signal, 1_000)
+    await run('browser_scroll', { direction: 'down', selector: '#list', container: 'element' })
+    expect(requestTool).toHaveBeenLastCalledWith(
+      'browser_scroll',
+      { direction: 'down', selector: '#list', container: 'element' },
+      exec.signal,
+      1_000,
+    )
 
     await run('browser_navigate', { url: 'https://example.com' })
     expect(requestTool).toHaveBeenLastCalledWith('browser_navigate', { url: 'https://example.com' }, exec.signal, 1_000)
@@ -91,6 +113,110 @@ describe('registerBrowserTools', () => {
     expect(requestTool).toHaveBeenLastCalledWith('browser_wait', { ms: 100 }, exec.signal, 1_000)
     await run('browser_wait', {})
     expect(requestTool).toHaveBeenLastCalledWith('browser_wait', {}, exec.signal, 1_000)
+    await run('browser_wait', { selector: '#win', state: 'visible', timeoutMs: 5_000, quietMs: 300 })
+    expect(requestTool).toHaveBeenLastCalledWith(
+      'browser_wait',
+      { selector: '#win', state: 'visible', timeoutMs: 5_000, quietMs: 300 },
+      exec.signal,
+      1_000,
+    )
+  })
+
+  it('forwards pointer options for click, hover, and drag', async () => {
+    const { ctx, bridge, requestTool, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const byName = new Map(registered.map((r) => [r.name, r.definition]))
+    const exec = { signal: new AbortController().signal }
+    const run = async (name: string, args: unknown): Promise<void> => {
+      await (byName.get(name)!.execute as (a: unknown, e: { signal: AbortSignal }) => Promise<unknown>)(args, exec)
+    }
+
+    await run('browser_click', { index: 7, button: 'right' })
+    expect(requestTool).toHaveBeenLastCalledWith(
+      'browser_click',
+      { index: 7, button: 'right' },
+      exec.signal,
+      1_000,
+    )
+    await run('browser_click', { x: 40, y: 60, clickCount: 2, modifiers: ['Shift'] })
+    expect(requestTool).toHaveBeenLastCalledWith(
+      'browser_click',
+      { x: 40, y: 60, clickCount: 2, modifiers: ['Shift'] },
+      exec.signal,
+      1_000,
+    )
+    const point = { screenshotPoint: { screenshotId: 'n', x: 0.4, y: 0.6 }, expectedTarget: '影视' }
+    await run('browser_click', point)
+    expect(requestTool).toHaveBeenLastCalledWith('browser_click', point, exec.signal, 1_000)
+
+    await run('browser_hover', { selector: '#icon' })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_hover', { selector: '#icon' }, exec.signal, 1_000)
+
+    await run('browser_drag', { from: { selector: '#handle' }, to: { x: 200, y: 100 }, steps: 12 })
+    expect(requestTool).toHaveBeenLastCalledWith(
+      'browser_drag',
+      { from: { selector: '#handle' }, to: { x: 200, y: 100 }, steps: 12 },
+      exec.signal,
+      1_000,
+    )
+  })
+
+  it('lets the model decide grouping when it deliberately opens a tab', async () => {
+    const { ctx, bridge, requestTool, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const byName = new Map(registered.map((r) => [r.name, r.definition]))
+    const exec = { signal: new AbortController().signal }
+    const run = async (name: string, args: unknown): Promise<void> => {
+      await (byName.get(name)!.execute as (a: unknown, e: { signal: AbortSignal }) => Promise<unknown>)(args, exec)
+    }
+
+    // 分组是模型的判断，所以两个主动开页的工具都要能带上它。
+    await run('browser_navigate', { url: 'https://example.com', group: 'new' })
+    expect(requestTool).toHaveBeenLastCalledWith(
+      'browser_navigate',
+      { url: 'https://example.com', group: 'new' },
+      exec.signal,
+      1_000,
+    )
+    await run('browser_open_tab', { url: 'https://arxiv.org', group: 'arxiv' })
+    expect(requestTool).toHaveBeenLastCalledWith(
+      'browser_open_tab',
+      { url: 'https://arxiv.org', group: 'arxiv' },
+      exec.signal,
+      1_000,
+    )
+    // 不传时保持原样：扩展侧会继续当前分组。
+    await run('browser_open_tab', { url: 'https://arxiv.org' })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_open_tab', { url: 'https://arxiv.org' }, exec.signal, 1_000)
+  })
+
+  it('describes grouping as a decision, not a domain rule', () => {
+    const { ctx, bridge, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const schemaOf = (name: string) => {
+      const tool = registered.find((r) => r.name === name)!
+      return tool.definition.parameters as { properties: Record<string, { description?: string }>; required: string[] }
+    }
+    for (const name of ['browser_navigate', 'browser_open_tab']) {
+      const group = schemaOf(name).properties.group
+      expect(group, `${name} 缺 group 参数`).toBeDefined()
+      expect(group?.description).toContain('你的判断')
+      expect(group?.description).toContain('current')
+      expect(group?.description).toContain('飞牛影视')
+      expect(schemaOf(name).required).toContain('group')
+    }
+  })
+
+  it('tells the model that screenshots are a first-class view, not a fallback', () => {
+    const { ctx, bridge, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const description = (name: string): string =>
+      String(registered.find((r) => r.name === name)!.definition.description)
+    // 「视觉兜底 / 无法用文本表达」这类措辞会让有视觉的路由也绕开截图。
+    expect(description('browser_screenshot')).toContain('优先用它')
+    expect(description('browser_screenshot')).not.toContain('视觉兜底')
+    expect(description('browser_snapshot')).not.toContain('无截图')
+    expect(description('browser_click')).toContain('合成指针序列')
   })
 
   it('declares a raw JSON Schema object root on every tool with non-empty properties', () => {
@@ -133,7 +259,7 @@ describe('registerBrowserTools', () => {
 
     // browser_click: index + selector both optional (either/or).
     const click = schemaOf('browser_click')
-    expect(Object.keys(click.properties)).toEqual(expect.arrayContaining(['index', 'selector']))
+    expect(Object.keys(click.properties)).toEqual(expect.arrayContaining(['index', 'selector', 'screenshotPoint', 'expectedTarget']))
 
     // browser_evaluate: action + selector required (the field that reported the empty action).
     const evaluate = schemaOf('browser_evaluate')
@@ -211,6 +337,29 @@ describe('browser_screenshot', () => {
     const blocks = tool.output?.render({}, result) as { type: string }[]
     expect(blocks[0]?.type).toBe('image')
     expect(blocks[1]?.type).toBe('text')
+  })
+
+  it('advertises a screenshot ID only when saved image and viewport proportions match', async () => {
+    const screenshotId = '42c2809a-5ea5-4b0e-b0da-324c2ff3a492'
+    const point = { screenshotId, tabId: 3, width: 800, height: 600 }
+    const payload = { mediaType: 'image/png', data: 'aGk=', point }
+    const saveImage = vi.fn().mockResolvedValueOnce({ width: 1200, height: 900 }).mockResolvedValueOnce({ width: 800, height: 480 })
+    const { tool, exec } = makeScreenshotHarness(payload, { saveImage })
+    const matched = await tool.execute({}, exec) as { text: string }
+    expect(matched.text).toContain(screenshotId)
+    expect(matched.text).toContain('800×600')
+    const mismatched = await tool.execute({}, exec) as { text: string }
+    expect(mismatched.text).not.toContain(screenshotId)
+    expect(mismatched.text).toContain('无可用截图坐标')
+  })
+
+  it('distinguishes attachment storage failures from successful captures', async () => {
+    const saveImage = vi.fn().mockRejectedValueOnce(new Error('storage offline'))
+    const { tool, exec } = makeScreenshotHarness({ mediaType: 'image/png', data: 'aGk=' }, { saveImage })
+    const result = await tool.execute({}, exec) as { text: string; attachment?: unknown }
+    expect(result.attachment).toBeUndefined()
+    expect(result.text).toContain('附件保存失败')
+    expect(result.text).toContain('storage offline')
   })
 
   it('returns an error text when the attachments service is missing', async () => {

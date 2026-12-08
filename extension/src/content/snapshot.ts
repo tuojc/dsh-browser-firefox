@@ -1,16 +1,23 @@
 /**
- * Text-only page snapshot: the model's entire view of the page.
+ * Structured page snapshot: the page as addressable text.
  *
- * DeepSeek models cannot see images, so the snapshot renders the page as
- * structured text under a hard character budget: URL/title, main content, a
- * numbered interactive inventory, and form fields (sensitive values masked).
- * `delta` mode returns only what changed since the last snapshot, and stable
- * element ids keep the model's addressing valid across snapshots.
+ * The snapshot is what the model *addresses* — URL/title, main content, a
+ * numbered interactive inventory, and form fields (sensitive values masked) —
+ * rendered under a hard character budget. `delta` mode returns only what
+ * changed since the last snapshot, and stable element ids keep the model's
+ * addressing valid across snapshots.
+ *
+ * It is not the only view: `browser_screenshot` returns the rendered page as a
+ * native image block, which is cheaper and more accurate for canvas surfaces,
+ * charts, icon-only shells, and desktop-style layouts. Text remains the better
+ * choice when exact strings or precise element targets matter.
  *
  * @module
  */
 
-import { accessibleName, collectInteractive, isInViewport, isVisible, mainText, pageText, truncate } from './extract.ts'
+import { accessibleName, collectInteractiveWithStats, isInViewport, isVisible, mainText, pageText, truncate } from './extract.ts'
+import { contextOf } from './context.ts'
+import { queryAllDeep } from './dom.ts'
 import { ElementIds } from './ids.ts'
 import { isSensitiveField, maskValue } from './privacy.ts'
 
@@ -38,6 +45,11 @@ interface InventoryItem {
   index: number
   role: string
   name: string
+  /**
+   * 拥有这个控件的「记录容器」标题（卡片/列表行）。卡片网格里一堆同名按钮
+   * 靠它区分归属：`button "更新" ← 卡片"轻阅读"`。
+   */
+  context?: string
   disabled?: boolean
   checked?: boolean
   selected?: boolean
@@ -51,7 +63,12 @@ interface FormFieldView {
   label: string
   kind: string
   value: string
+  /** 原始值非空。与 `masked` 独立：掩码是「不许看」，不是「有值」。 */
+  filled: boolean
+  /** 敏感字段：值永不回显。 */
   masked: boolean
+  /** 占位提示：空的输入框也会显示它，必须与真实值分开，否则会把提示当成已填。 */
+  placeholder?: string
   required?: boolean
 }
 
@@ -68,10 +85,20 @@ export interface SnapshotView {
   changed: number[]
   /** ids that disappeared since the last snapshot (delta mode). */
   removed: number[]
-  /** true when the inventory was renumbered (model should re-read ids). */
+  /** 旧编号大量失效（不是「页面变了」—— 存活元素的编号从不改变）。 */
   reindexed: boolean
+  /** 本快照使用的编号范围（重排提示与报错文案用）。 */
+  liveRange?: { min: number; max: number }
   /** Budget accounting: characters cut from main text and items/forms dropped by count caps. */
-  truncated: { mainChars: number; itemsDropped: number; formsDropped: number }
+  truncated: {
+    mainChars: number
+    itemsDropped: number
+    formsDropped: number
+    /** 无名容器被剪掉的数量（否则飞牛这类桌面页大半条目是 `div "div"`）。 */
+    unnamedDropped: number
+    /** 只承载大段文本的布局容器被剪掉的数量。 */
+    containerDropped: number
+  }
   /** 总预算（渲染封顶用）。 */
   budgetChars: number
 }
@@ -113,11 +140,15 @@ function hrefHeadline(href: string): string {
  * @returns the snapshot view.
  */
 export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: SnapshotView | null): SnapshotView {
-  const elements = collectInteractive(document)
-  const { added, removed } = ids.assign(elements)
-  // A renumbering is only meaningful relative to a previous snapshot: the
-  // first snapshot on a fresh document always adds everything.
-  const reindexed = last !== null && added + removed > elements.length * 0.5
+  const scan = collectInteractiveWithStats(document)
+  const elements = scan.elements
+  const { removed } = ids.assign(elements)
+  // 「编号重排」只该在**旧编号真的失效了一大片**时提示：元素存活期间 id 不变，
+  // 所以页面大改（新增很多元素）不影响模型手上的编号，旧判据 added+removed
+  // 让它每次都白喊一轮「请以最新快照编号为准」。
+  const previousCount = last === null ? 0 : last.items.length + last.forms.length
+  const reindexed = last !== null && previousCount > 0 && removed > previousCount * 0.5
+  const live = ids.liveRange()
 
   // Viewport membership is a layout read; compute it once per element instead
   // of inside the sort comparator (which would re-read it O(n log n) times).
@@ -141,6 +172,8 @@ export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: S
       name: accessibleName(el),
       inViewport: viewportFlags.get(el) === true,
     }
+    const context = contextOf(el)
+    if (context !== undefined) item.context = context
     if (el instanceof HTMLButtonElement && el.disabled) item.disabled = true
     if (el instanceof HTMLInputElement) {
       if (el.disabled) item.disabled = true
@@ -169,13 +202,17 @@ export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: S
       label: accessibleName(el),
       kind: el instanceof HTMLInputElement ? el.type : el.tagName.toLowerCase(),
       value: masked ? maskValue(value) : value.slice(0, 120),
+      filled: value !== '',
       masked,
+      ...placeholderOf(el) === undefined ? {} : { placeholder: placeholderOf(el) as string },
       ...el instanceof HTMLInputElement && el.required ? { required: true } : {},
     })
   }
 
+  // Shadow-aware: a desktop shell's content region is often inside a Web
+  // Component, which `document.querySelector` cannot reach.
   const regionEl = options.region !== undefined && options.region !== ''
-    ? document.querySelector(options.region)
+    ? queryAllDeep(options.region)[0] ?? null
     : null
   const mainSource = regionEl !== null ? pageText(regionEl) : mainText(document)
   const mainBudget = Math.floor(options.budget.maxChars * 0.5)
@@ -215,10 +252,13 @@ export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: S
     changed: options.delta === true ? changed : [],
     removed: options.delta === true ? removedIds : [],
     reindexed,
+    ...live === undefined ? {} : { liveRange: live },
     truncated: {
       mainChars: main.truncated,
       itemsDropped: Math.max(0, elements.length - options.budget.maxItems),
       formsDropped: Math.max(0, formElements.length - options.budget.maxForms),
+      unnamedDropped: scan.droppedUnnamed,
+      containerDropped: scan.droppedContainers,
     },
     budgetChars: options.budget.maxChars,
   }
@@ -226,6 +266,36 @@ export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: S
 
 function selectedText(select: HTMLSelectElement): string {
   return [...select.selectedOptions].map((option) => option.textContent ?? '').join(', ')
+}
+
+/**
+ * The placeholder an input advertises.
+ *
+ * A password field's placeholder ("密码") is what the user sees while the field
+ * is empty, so reporting it separately is the only way the model can tell
+ * "nothing typed yet" from "filled in".
+ * @param el - form element.
+ * @returns the trimmed placeholder, or undefined when there is none.
+ */
+function placeholderOf(el: Element): string | undefined {
+  if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return undefined
+  const text = el.placeholder.trim()
+  return text === '' ? undefined : text.slice(0, 60)
+}
+
+/**
+ * Render one form field's value honestly.
+ *
+ * The previous renderer wrote `••••` whenever the field was *sensitive*, which
+ * made an empty password box look filled — and sent the model down the wrong
+ * branch (click "log in" without typing anything). Sensitivity and emptiness
+ * are different facts and are now stated separately.
+ * @param form - the field view.
+ * @returns the `值=` fragment, without the leading space.
+ */
+function renderFieldValue(form: FormFieldView): string {
+  if (!form.masked) return `值="${form.value}"`
+  return form.filled ? '值="(已填写，已隐藏)"' : '值=""'
 }
 
 function sameItem(a: InventoryItem, b: InventoryItem): boolean {
@@ -244,6 +314,13 @@ function sameForm(a: FormFieldView, b: FormFieldView): boolean {
  * @param delta - whether this is a delta render (changes only).
  * @returns the text payload.
  */
+/** 编号范围的人读形式；没有存活元素时说明为空。 */
+function rangeText(view: SnapshotView): string {
+  const live = view.liveRange
+  if (live === undefined) return '(无可操作元素)'
+  return live.min === live.max ? `${live.min}` : `${live.min}–${live.max}`
+}
+
 /** 渲染结果的整体预算：主文/清单之外的部分（标题、URL、包装行）也计入。 */
 function capRendered(text: string, budgetChars: number): string {
   if (text.length <= budgetChars) return text
@@ -254,7 +331,7 @@ export function renderSnapshot(view: SnapshotView, delta: boolean): string {
   const lines: string[] = []
   if (delta) {
     lines.push(`页面变化 v${view.version} (${view.url})`)
-    if (view.reindexed) lines.push('（元素编号已重排，请以最新快照编号为准）')
+    if (view.reindexed) lines.push(`（页面元素大量消失，部分旧编号已失效；当前有效编号 ${rangeText(view)}）`)
     if (view.changed.includes(-1)) lines.push('正文/标题/URL 发生变化')
     const elementChanges = view.changed.filter((id) => id !== -1)
     if (elementChanges.length > 0) {
@@ -263,12 +340,14 @@ export function renderSnapshot(view: SnapshotView, delta: boolean): string {
       for (const id of elementChanges) {
         const item = view.items.find((i) => i.index === id)
         if (item !== undefined) {
-          lines.push(`  [${id}] ${item.role} "${item.name}"${item.href !== undefined ? ` → ${item.href}` : ''}`)
+          const nameText = item.name === '' ? '(未命名)' : `"${item.name}"`
+          const contextText = item.context === undefined ? '' : ` ← ${item.context}`
+          lines.push(`  [${id}] ${item.role} ${nameText}${item.href !== undefined ? ` → ${item.href}` : ''}${contextText}`)
           continue
         }
         const form = view.forms.find((f) => f.index === id)
         if (form !== undefined) {
-          lines.push(`  [${id}] 表单 ${form.label} (${form.kind}) 值="${form.masked ? '••••' : form.value}"`)
+          lines.push(`  [${id}] 表单 ${form.label} (${form.kind}) ${renderFieldValue(form)}`)
           continue
         }
         lines.push(`  [${id}]`)
@@ -281,7 +360,7 @@ export function renderSnapshot(view: SnapshotView, delta: boolean): string {
   }
   lines.push(`标题: ${view.title || '(无标题)'}`)
   lines.push(`URL: ${view.url}`)
-  lines.push(`状态: ${view.ready}${view.reindexed ? '（元素编号已重排，请以本快照编号为准）' : ''}`)
+  lines.push(`状态: ${view.ready}${view.reindexed ? `（页面元素大量消失，部分旧编号已失效；当前有效编号 ${rangeText(view)}）` : ''}`)
   if (view.main.length > 0) {
     lines.push('')
     lines.push('正文:')
@@ -298,20 +377,27 @@ export function renderSnapshot(view: SnapshotView, delta: boolean): string {
       ].filter((x) => x !== undefined).join('/')
       const stateText = state === '' ? '' : ` [${state}]`
       const hrefText = item.href !== undefined ? ` → ${item.href}` : ''
-      lines.push(`  [${item.index}] ${item.role} "${item.name}"${stateText}${hrefText}`)
+      // 无名控件仍保留编号（可以点），但明说没有名字，模型才不会以为名字丢了。
+      const nameText = item.name === '' ? '(未命名)' : `"${item.name}"`
+      // ← 附上所属卡片：卡片网格里一堆同名按钮，没有这条就无法判断归属。
+      const contextText = item.context === undefined ? '' : ` ← ${item.context}`
+      lines.push(`  [${item.index}] ${item.role} ${nameText}${stateText}${hrefText}${contextText}`)
     }
   }
   if (view.forms.length > 0) {
     lines.push('')
     lines.push('表单字段:')
     for (const form of view.forms) {
-      lines.push(`  [${form.index}] ${form.label} (${form.kind}) 值="${form.masked ? '••••' : form.value}"${form.required === true ? ' 必填' : ''}`)
+      const placeholder = form.placeholder === undefined ? '' : ` 占位="${form.placeholder}"`
+      lines.push(`  [${form.index}] ${form.label} (${form.kind}) ${renderFieldValue(form)}${placeholder}${form.required === true ? ' 必填' : ''}`)
     }
   }
   const notes: string[] = []
   if (view.truncated.mainChars > 0) notes.push(`正文截断 ${view.truncated.mainChars} 字符`)
   if (view.truncated.itemsDropped > 0) notes.push(`另有 ${view.truncated.itemsDropped} 个元素未列出`)
   if (view.truncated.formsDropped > 0) notes.push(`另有 ${view.truncated.formsDropped} 个表单字段未列出`)
+  if (view.truncated.unnamedDropped > 0) notes.push(`已忽略 ${view.truncated.unnamedDropped} 个没有名字的容器`)
+  if (view.truncated.containerDropped > 0) notes.push(`已忽略 ${view.truncated.containerDropped} 个纯文本布局容器`)
   if (notes.length > 0) lines.push(`\n(${notes.join('；')}。需要更多内容请用 browser_get_text 或指定 region。)`)
   return capRendered(lines.join('\n'), view.budgetChars)
 }

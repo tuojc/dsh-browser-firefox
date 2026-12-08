@@ -84,6 +84,10 @@ export type ToolErrorCode =
   | 'no-active-tab'
   | 'content-unavailable'
   | 'action-failed'
+  /** 目标元素被其他层覆盖（桌面式网页里窗口互相遮挡），点击会落到错误的层。 */
+  | 'occluded'
+  /** 目标标签页不是 http/https 页面（about:、moz-extension: 等），无法注入内容脚本。 */
+  | 'unsupported-page'
   | 'timeout'
   | 'bridge-closed'
   | 'bad-args'
@@ -445,11 +449,11 @@ const COMPARED_SEGMENTS = 3
  * fix that only touches the extension should not force a plugin release, yet a
  * plain equality check would flag the pair as mismatched and put a banner in the
  * sidebar. The convention is therefore a fourth, per-component segment —
- * `0.5.6` for a joint release, `0.5.6.1` for an extension-only follow-up — and
+ * `0.5.7` for a joint release, `0.5.7.1` for an extension-only follow-up — and
  * this function compares only the first three segments.
  *
  * A version with fewer than three segments is compared strictly: `0.5` is not a
- * prefix of `0.5.6` for this purpose, because a two-segment version does not say
+ * prefix of `0.5.7` for this purpose, because a two-segment version does not say
  * which patch line it belongs to, and treating it as a prefix would silently
  * accept a genuinely different build.
  *

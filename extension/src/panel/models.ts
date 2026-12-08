@@ -1,11 +1,16 @@
 /**
- * 模型选择器数据层：session/modelCatalog 目录与 modelSelection 投影的
- * 解析（逐字段校验，不信任流数据），以及错误文案映射。
+ * 模型选择器数据层：宿主模型目录与 modelSelection 投影的解析（逐字段校验，
+ * 不信任流数据），以及错误文案映射。
  *
- * 宿主合同（0.1.2 线 typert.host.js 核实）：
- *  - session/modelCatalog() → ModelCatalog
- *  - session/selectModel {request:{sessionId, provider, model, reasoningEffort?}} → {selected}
- *  - follow snapshot projections.values.modelSelection: {lastUsed, next}
+ * 宿主合同（0.2.3-alpha.4 的 typert.host.js 核实）：
+ *  - models/catalog() → ModelCatalog（设置控制器 modelController，无参）
+ *  - session/modelCatalog() → ModelCatalog（旧端点：alpha.4 已整条删除，
+ *    仅保留为对老宿主的回退；见 MODEL_CATALOG_ENDPOINTS）
+ *  - session/selectModel {request:{sessionId, provider, model, reasoningEffort?}} → {selected}（形状未变）
+ *  - follow snapshot projections.values.modelSelection: {lastUsed, next}（形状未变）
+ *
+ * 端点改名而不改结果形状，所以解析器只认字段、不认端点：新版模型条目多了
+ * 可选的 `badge`（纯展示数据），这里不解析也不渲染，其他字段照旧。
  *
  * @module
  */
@@ -45,6 +50,21 @@ export interface ModelSelectionView {
   model: string
   reasoningEffort?: string
 }
+
+/**
+ * Endpoints that answer the model catalog, most preferred first.
+ *
+ * dsh renamed this endpoint without changing the value shape: `models/catalog`
+ * on the settings controller replaced `session/modelCatalog` (deleted outright
+ * in 0.2.3-alpha.4, which made every call fail with
+ * `gateway/invocation-unavailable`). Trying the new one first and falling back
+ * to the old one keeps the panel working against both host lines for the cost
+ * of one extra round trip on old hosts.
+ */
+export const MODEL_CATALOG_ENDPOINTS = ['models/catalog', 'session/modelCatalog'] as const
+
+/** One catalog endpoint. */
+export type ModelCatalogEndpoint = typeof MODEL_CATALOG_ENDPOINTS[number]
 
 /** follow 投影的 modelSelection 值。 */
 export interface ModelSelectionProjectionView {
@@ -88,7 +108,14 @@ export function parseModelSelectionProjection(value: unknown): ModelSelectionPro
   return { lastUsed, next }
 }
 
-/** 解析 session/modelCatalog 响应。 */
+/**
+ * 解析模型目录响应（`models/catalog` 或旧的 `session/modelCatalog`，两者形状相同）。
+ *
+ * 新版每个模型条目多一个可选的 `badge`（纯展示），这里刻意不解析：解析器
+ * 只取自己认识的字段，多余字段一律忽略，所以端点改名不需要动这段。
+ * @param value - 端点返回值（未校验）。
+ * @returns 校验通过的选择器视图，或 undefined（调用方据此报「无法解析」）。
+ */
 export function parseModelCatalog(value: unknown): ModelCatalogView | undefined {
   if (!isRecord(value)) return undefined
   const defaultSelection = parseModelSelection(value.default)
@@ -188,4 +215,42 @@ export function modelDisplayName(
   const entry = findCatalogModel(catalog, selection.provider, selection.model)
   const base = entry?.name ?? selection.model
   return selection.reasoningEffort === undefined ? base : `${base} · ${selection.reasoningEffort}`
+}
+
+/** 一次目录拉取的结果：解析后的视图，或首个失败。 */
+export interface ModelCatalogFetch {
+  /** 解析成功的目录；失败时为 undefined。 */
+  catalog?: ModelCatalogView
+  /** 实际应答的端点（成功时）；全失败时为 undefined。 */
+  endpoint?: ModelCatalogEndpoint
+  /** 首个失败（最可能是真实原因：老宿主报旧端点缺失，新宿主报新端点缺失）。 */
+  error?: unknown
+}
+
+/**
+ * 按 {@link MODEL_CATALOG_ENDPOINTS} 顺序拉一次模型目录，返回首个成功或首个失败。
+ *
+ * 为什么保留首个错误而不是最后一个：端点改名时「另一个端点不存在」的报错会
+ * 覆盖掉真正说明问题的那个（`no active Remote method exports this endpoint`），
+ * 用户看到的应当是主要原因。响应无法解析也算该端点失败，继续试下一个。
+ *
+ * @param rpc - 面板的 unary 调用入口。
+ * @returns 解析成功时带 `catalog` 与应答端点；全失败时带 `error`。
+ */
+export async function fetchModelCatalog(
+  rpc: (method: string, args?: Record<string, unknown>) => Promise<unknown>,
+): Promise<ModelCatalogFetch> {
+  let firstError: unknown
+  for (const endpoint of MODEL_CATALOG_ENDPOINTS) {
+    try {
+      // 旧端点要求一个 args 对象；新端点无参，多传一个空对象也无害。
+      const parsed = parseModelCatalog(await rpc(endpoint, {}))
+      if (parsed !== undefined) return { catalog: parsed, endpoint }
+      // 端点在但形状不认识：记下来并继续试下一个。
+      firstError ??= new Error('unparsable catalog payload')
+    } catch (cause) {
+      firstError ??= cause
+    }
+  }
+  return firstError === undefined ? {} : { error: firstError }
 }

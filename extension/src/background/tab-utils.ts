@@ -24,3 +24,21 @@ export async function waitForTabComplete(tabId: number, timeoutMs = 15_000): Pro
     browser.tabs.onUpdated.addListener(onUpdated)
   })
 }
+
+/**
+ * Whether a `browser_click` call is a plain left click.
+ *
+ * Only that gesture adopts the "open the link in a background tab" behavior.
+ * A right click wants a context menu, Ctrl+click wants a new window, and a
+ * double click is a different gesture altogether — rewriting any of them into
+ * a tab open means the page never receives the interaction at all.
+ *
+ * @param args - the tool call's args.
+ * @returns true for button=left, clickCount=1 (or unset), and no modifiers.
+ */
+export function isPlainLeftClick(args: Record<string, unknown>): boolean {
+  if (args.button !== undefined && args.button !== 'left') return false
+  if (args.clickCount !== undefined && args.clickCount !== 1) return false
+  if (args.modifiers === undefined) return true
+  return Array.isArray(args.modifiers) && args.modifiers.length === 0
+}

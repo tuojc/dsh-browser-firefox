@@ -2,43 +2,20 @@
 
 [English](README.md) | [中文](README.zh.md)
 
-The Firefox browser-control bridge for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh). It works with the [dsh Browser Assistant](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) Firefox extension to let the model read and operate the tabs you are already using — logins preserved, tabs opened silently in the background, one tab group per conversation.
+The Firefox browser bridge for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH). Read and operate pages in your existing Firefox profile and chat with DSH in the extension sidebar.
 
-Full documentation and source: <https://github.com/tuojc/dsh-browser-firefox>
+## Quick start
 
-## Install
+Requires Firefox **140 or later** and DSH on the **0.2.3-alpha** line (**0.2.3-alpha.2** or later on that line). The plugin and extension should share the first three version segments.
 
-Requires dsh **≥ 0.2.3-alpha.2**. The companion Firefox extension must share this plugin's first three version segments, or the sidebar shows a version banner.
+1. In DSH, open **Plugins → Add plugin**, enter `dsh-browser-firefox`, then install and enable the published package.
+2. Install the [dsh Browser Assistant](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) companion from Mozilla Add-ons.
+3. In the Firefox extension sidebar, open **Settings**. Paste the contents of `~/.dsh/ext-bridge-token` into **Token**, leave **Bridge address** blank for local discovery, and choose **Save and connect**. Keep the token private.
 
-```sh
-dsh plugin --profile web add dsh-browser-firefox@latest
-```
+## Documentation
 
-Restart `dsh web` after installing. The first start generates a bearer token at `~/.dsh/ext-bridge-token` (mode `0600`).
-
-## The extension and the token
-
-1. Install the Firefox extension from AMO: [dsh Browser Assistant](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) (or search for "dsh Browser Assistant").
-2. Open the extension sidebar → settings → paste the contents of `~/.dsh/ext-bridge-token` into the **Token** field → save and connect. Leave the bridge address empty; it discovers ports 3080/3081/3090 and the beacon range 43189–43198 automatically.
-
-> A Firefox `moz-extension://` origin is a per-install random UUID, so it is not an identity boundary. Since 0.3.1 every Firefox client must therefore present the token (a security tightening matched to upstream [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser)).
-
-## Tools
-
-`browser_snapshot` (structured text snapshot, with `delta` / `region` / iframe aggregation), `browser_click`, `browser_type`, `browser_press`, `browser_scroll`, `browser_navigate` (background tab), `browser_back` / `browser_forward` / `browser_reload`, `browser_get_text`, `browser_wait`, `browser_evaluate` (a fixed set of precompiled DOM operations, not arbitrary JS), `browser_screenshot` (visual fallback; the image reaches the model as a native image block), `browser_list_tabs`, `browser_open_tab`, `browser_follow_tab`, `browser_close_tab`.
-
-Seventeen tools in total. Pages are rendered as text with a numbered inventory of interactive elements; screenshots go into the host's attachment store and come back to the model as **native image blocks**, with no local temporary file.
-
-## Interaction cards
-
-When the host asks a question (`ask_user_question`) or needs a permission decision, the card is pushed to the sidebar — but **only when the sidebar is the UI you drove last**. The plugin decides by which path the conversation's latest message came through: sidebar messages cross the bridge and are seen directly, while dsh web messages stay in the host log and are identified by the message's `rpcId`. When the sidebar is closed the card always goes to dsh web.
-
-`answerTimeoutMs` (10 minutes by default) is the backstop: an unanswered card is settled instead of holding the turn forever.
-
-## Security
-
-The bridge reaches the gateway as the host's owner principal, so non-loopback clients are confined to a namespace allowlist (`session` / `workspace` / `userQuestions`); endpoints that can run commands or code — `terminal/*`, `dynamicCordisRunner/*`, `pluginManager/*` — are refused by default. Page-derived text is wrapped in a boundary tagged with a random nonce before it reaches the model.
+See the [public user guide](https://github.com/tuojc/dsh-browser-firefox) for browser tools, permissions, task groups, attachments, and troubleshooting, and the [privacy policy](https://github.com/tuojc/dsh-browser-firefox/blob/HEAD/PRIVACY.md) for how data is handled.
 
 ## License
 
-MIT. This project is a Firefox port of [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser), retaining the original author's copyright.
+MIT. Firefox port of [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser), retaining the original copyright notice.

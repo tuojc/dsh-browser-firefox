@@ -24,14 +24,17 @@ import type { BridgeCaps } from 'dsh-browser-firefox/src/protocol.ts'
 import { BRIDGE_CONFIG_PATH, BRIDGE_PATH } from 'dsh-browser-firefox/src/protocol.ts'
 import { BridgeClient, type BridgeState } from './bridge.ts'
 import { BridgeRpcError, createRpc } from './rpc.ts'
-import { dispatchToolCall, dispatchAggregatedSnapshot, snapshotTabAfterNavigation, type ToolCall, type ToolAnswer, type ContentBudget } from './tools.ts'
-import { TabSessionManager, pushTab } from './session-state.ts'
+import { dispatchToolCall, dispatchAggregatedSnapshot, sendBoundScreenshotClick, snapshotTabAfterNavigation, type ToolCall, type ToolAnswer, type ContentBudget } from './tools.ts'
+import { TabSessionManager, type SessionTabState } from './session-state.ts'
 import { authorizeByLevel, classifyTool, type PermissionLevel } from './authorization.ts'
 import { checkAmoUpdate, type AmoUpdateInfo } from './updates.ts'
-import { waitForTabComplete } from './tab-utils.ts'
+import { isPlainLeftClick, waitForTabComplete } from './tab-utils.ts'
+import { defaultGroupName, resolveGroupTarget, type GroupRecord, type GroupTarget } from './tab-groups.ts'
 import { registerToolbarAction, type SidebarActionApi } from './toolbar.ts'
 import { TransientInteractions } from './transient-interactions.ts'
 import { t } from '../panel/i18n.ts'
+import { isScreenshotViewport, isSupportedScreenshotViewport, sameScreenshotViewport, screenshotCssPoint, type ScreenshotViewport } from '../content/screenshot-viewport.ts'
+import { PopupObservations } from './popup-observation.ts'
 
 /** User settings persisted in browser.storage.local. */
 export interface Settings {
@@ -167,6 +170,7 @@ function dropAllStreams(): void {
   // A socket generation change invalidates every in-flight tool call: the
   // plugin rejects its own pending entries on replaceConnection, and a late
   // tool.cancel for an old id must not touch a new generation.
+  for (const entry of inflightToolCalls.values()) entry.abort()
   inflightToolCalls.clear()
 }
 
@@ -189,13 +193,22 @@ async function pushBudgetToTabs(negotiated: BridgeCaps): Promise<void> {
 /** Per-session tab state (working tab / group / tab stack). */
 const tabSessions = new TabSessionManager()
 
-/** 标签亲和：用户手动切走时的跟随/保持决策（per session）。 */
-
-/** 切换当前 session 并返回其 tab 状态；其它 session 的状态原样保留。 */
-function ensureSession(sessionId: string | undefined): void {
-  tabSessions.ensure(sessionId)
+/**
+ * A readable label for a page the extension cannot act on.
+ *
+ * "not http/https" is accurate but says nothing about what the user should do;
+ * naming the scheme makes the cause obvious (a browser-internal page is not a
+ * permission problem and switching to readwrite will not help).
+ * @param url - the tab's URL.
+ * @returns a short description such as `浏览器内部页（about:）`.
+ */
+function describePageKind(url: string): string {
+  if (url.startsWith('about:')) return '浏览器内部页（about:）'
+  if (url.startsWith('moz-extension:')) return '扩展页面（moz-extension:）'
+  if (url.startsWith('file:')) return '本地文件（file:）'
+  if (url.startsWith('view-source:')) return '源码视图（view-source:）'
+  return url === '' ? '空白页' : `非网页地址（${url.split(':')[0] ?? '未知'}）`
 }
-
 
 /** Color palette cycled per new group (Firefox tabGroups.ColorEnum). */
 const GROUP_COLORS: chrome.tabGroups.ColorEnum[] = ['blue', 'green', 'red', 'purple', 'yellow', 'orange', 'pink', 'cyan', 'grey']
@@ -211,60 +224,129 @@ function safeHttpUrl(raw: string): URL | undefined {
   }
 }
 
-/** 从 URL 提取简短域名标题（去 www. 前缀），作为 tab group 的任务名。 */
-function titleFromUrl(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    return 'dsh'
+async function applyGroupTarget(
+  tab: chrome.tabs.Tab,
+  session: SessionTabState,
+  target: GroupTarget,
+): Promise<GroupRecord | undefined> {
+  if (tab.id === undefined || target.kind === 'none') return session.groupById(tab.groupId)
+  const tabId = tab.id
+  if (target.kind === 'existing') {
+    const groupId = await browser.tabs.group({ tabIds: [tabId], groupId: target.group.id })
+    return session.groupById(groupId)
   }
+  const groupId = await browser.tabs.group({ tabIds: [tabId], createProperties: { windowId: tab.windowId } })
+  const group = { id: groupId, name: target.name }
+  session.addGroup(group)
+  const color = GROUP_COLORS[groupColorIndex++ % GROUP_COLORS.length]
+  try {
+    await browser.tabGroups.update(groupId, { color, title: target.name })
+  } catch (error) { console.warn('[dsh-browser] tab group color/title failed:', error) }
+  return session.groupById(groupId)
 }
 
-/**
- * Create a new active tab and add it to the session's tab group.
- * The group is created on first use and reused for the rest of the session,
- * so continuous work in one conversation stays together (color-coded).
- */
-async function createTabInGroup(url: string, sessionId: string | undefined, title?: string): Promise<chrome.tabs.Tab> {
-  // 静默新建：active:false 不抢焦点，Agent 在后台操作。
-  const tab = await browser.tabs.create({ url, active: false })
-  const state = tabSessions.current()
-  state.workingTabId = tab.id
-  if (tab.id !== undefined) pushTab(state.tabStack, tab.id)
-  if (tab.id === undefined || sessionId === undefined) return tab
-  try {
-    const existing = tabSessions.groupOf(sessionId)
-    if (existing !== undefined) {
-      try {
-        state.groupId = await browser.tabs.group({ tabIds: [tab.id], groupId: existing })
-        return tab
-      } catch {
-        // 记录的 group 已失效（用户关掉了组内所有 tab）：删映射，按新建 group 重试。
-        tabSessions.clearGroup(sessionId)
+function formatGroup(group: GroupRecord | undefined): string {
+  return group === undefined ? '（未分组）' : `（组：${group.name} [${group.id}]）`
+}
+
+function groupTargetForTabs(
+  session: SessionTabState,
+  tabs: chrome.tabs.Tab[],
+  workingTabId: number | undefined,
+  request: unknown,
+  fallbackName: string,
+): GroupTarget {
+  const live = new Set(tabs.map((tab) => tab.groupId))
+  const workingGroupId = tabs.find((tab) => tab.id === workingTabId)?.groupId
+  return resolveGroupTarget(request, session.groups.filter((group) => live.has(group.id)), fallbackName, workingGroupId)
+}
+
+type OpenedTab = { tab: chrome.tabs.Tab; group?: GroupRecord; reused: boolean }
+const pendingTabOpens = new WeakMap<SessionTabState, Promise<OpenedTab>>()
+
+/** Resolve grouping before deduplication. Serialize only the opens for this session, not page load/snapshot. */
+function openGroupedTab(
+  session: SessionTabState,
+  url: URL,
+  request: unknown,
+  title: string | undefined,
+  groupEnabled: boolean,
+  dedupe: boolean,
+): Promise<OpenedTab> {
+  const prior = pendingTabOpens.get(session)
+  const pending = (prior === undefined ? Promise.resolve() : prior.catch(() => {})).then(async () => {
+    const fallbackName = title?.trim() || defaultGroupName(url.href)
+    const workingTabId = session.workingTabId
+    const tabs = groupEnabled && session.groups.length > 0 ? await browser.tabs.query({}) : []
+    let target = groupEnabled ? groupTargetForTabs(session, tabs, workingTabId, request, fallbackName) : { kind: 'none' } as const
+    const groupId = target.kind === 'existing' ? target.group.id : undefined
+    const groupMember = groupId === undefined ? undefined : tabs.find((tab) => tab.groupId === groupId)
+    if (dedupe && target.kind === 'existing') {
+      const group = target.group
+      const existing = tabs.find((tab) => tab.id !== undefined && tab.groupId === group.id && isSamePage(tab.url, url))
+      if (existing?.id !== undefined) {
+        session.useTab(existing.id)
+        return { tab: existing, group, reused: true }
       }
     }
-    const groupId = await browser.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } })
-    state.groupId = groupId
-    const color = GROUP_COLORS[groupColorIndex++ % GROUP_COLORS.length]
-    const groupTitle = title || titleFromUrl(url)
+    // A group belongs to a Firefox window; open in that window without stealing focus.
+    const tab = await browser.tabs.create({ url: url.href, active: false, windowId: groupMember?.windowId })
+    if (tab.id !== undefined) session.useTab(tab.id, true)
+    let group: GroupRecord | undefined
     try {
-      await browser.tabGroups.update(groupId, { color, title: groupTitle })
-    } catch (error) { console.warn('[dsh-browser] tab group color/title failed:', error) }
-  } catch (error) {
-    // tabGroups 不可用（如更旧的 Firefox）时降级：tab 已创建，只是未分组。
-    console.warn('[dsh-browser] tab group failed (tab 仍已创建，仅未分组):', error)
-  }
-  return tab
+      try {
+        group = await applyGroupTarget(tab, session, target)
+      } catch (error) {
+        if (target.kind !== 'existing') throw error
+        const staleGroupId = target.group.id
+        const liveTabs = await browser.tabs.query({})
+        if (liveTabs.some((entry) => entry.groupId === staleGroupId)) throw error
+        // Firefox destroyed the target between the query and the group call.
+        // Re-resolve the original intent; do not delete a still-live group on a transient error.
+        session.forgetGroup(staleGroupId)
+        target = groupTargetForTabs(session, liveTabs, workingTabId, request, fallbackName)
+        group = await applyGroupTarget(tab, session, target)
+      }
+    } catch (error) {
+      console.warn('[dsh-browser] tab group failed (tab 仍已创建，仅未分组):', error)
+      group = session.groupById(tab.groupId)
+    }
+    return { tab, group, reused: false }
+  })
+  pendingTabOpens.set(session, pending)
+  const clear = () => { if (pendingTabOpens.get(session) === pending) pendingTabOpens.delete(session) }
+  void pending.then(clear, clear)
+  return pending
 }
 
-/** browser_screenshot：截取工作 tab（或活动 tab），回传结构化图像载荷（插件侧落宿主附件库）。 */
-async function screenshotAction(): Promise<ToolAnswer> {
-  const targetId = tabSessions.current().workingTabId
+const SCREENSHOT_POINT_TTL_MS = 120_000
+const screenshotBySession = new WeakMap<SessionTabState, {
+  screenshotId: string
+  workingRevision: number
+  targetId?: number
+  viewport?: ScreenshotViewport
+  capturedAt?: number
+}>()
+
+async function screenshotViewportOf(tabId: number): Promise<ScreenshotViewport | undefined> {
+  const answer = await dispatchToolCall({ id: 'screenshot-viewport', name: 'browser_screenshot', args: {} }, undefined, tabId, 0, 'DSH_VIEWPORT')
+  const viewport = (answer.result as { viewport?: unknown } | undefined)?.viewport
+  return answer.ok && isScreenshotViewport(viewport) ? viewport : undefined
+}
+
+/** Capture the working tab and bind optional point coordinates to its exact viewport. */
+async function screenshotAction(session: SessionTabState): Promise<ToolAnswer> {
+  const record: NonNullable<ReturnType<typeof screenshotBySession.get>> = {
+    screenshotId: crypto.randomUUID(), workingRevision: session.workingTabRevision,
+  }
+  screenshotBySession.set(session, record)
+  const targetId = session.workingTabId
     ?? (await browser.tabs.query({ active: true, lastFocusedWindow: true }))[0]?.id
   if (targetId === undefined) {
     return { ok: false, error: { code: 'no-active-tab', message: '没有可截图的标签页' } }
   }
   try {
+    const before = await screenshotViewportOf(targetId).catch(() => undefined)
     // captureTab 是 Firefox 特有 API（可截后台 tab），@types/chrome 未收录，用类型断言。
     const capture = browser.tabs as unknown as { captureTab: (tabId: number) => Promise<string> }
     const dataUrl = await capture.captureTab(targetId)
@@ -272,28 +354,33 @@ async function screenshotAction(): Promise<ToolAnswer> {
     if (match === null || match[1] === undefined || match[2] === undefined) {
       return { ok: false, error: { code: 'action-failed', message: '截图结果不是可识别的图像 data URL' } }
     }
-    return { ok: true, result: { mediaType: match[1], data: match[2] } }
+    const after = before === undefined ? undefined : await screenshotViewportOf(targetId).catch(() => undefined)
+    let point: { screenshotId: string; tabId: number; width: number; height: number } | undefined
+    if (before !== undefined && after !== undefined && sameScreenshotViewport(before, after)
+      && isSupportedScreenshotViewport(after) && screenshotBySession.get(session) === record
+      && session.workingTabRevision === record.workingRevision) {
+      record.targetId = targetId
+      record.viewport = after
+      record.capturedAt = Date.now()
+      point = { screenshotId: record.screenshotId, tabId: targetId, width: after.width, height: after.height }
+    }
+    return { ok: true, result: { mediaType: match[1], data: match[2], ...(point === undefined ? {} : { point }) } }
   } catch (error) {
     return { ok: false, error: { code: 'action-failed', message: `截图失败: ${error instanceof Error ? error.message : String(error)}` } }
   }
 }
 
-/** browser_navigate：新建标签页打开（不覆盖当前页），并归入当前会话的 group。 */
-async function navigateAction(call: ToolCall, sessionId: string | undefined, title?: string, budget?: ContentBudget): Promise<ToolAnswer> {
+/** browser_navigate：在选定的组里复用同页，或后台新开标签页。 */
+async function navigateAction(call: ToolCall, session: SessionTabState, groupEnabled: boolean, title?: string, budget?: ContentBudget): Promise<ToolAnswer> {
   const url = typeof call.args.url === 'string' ? call.args.url : ''
   const parsed = safeHttpUrl(url)
   if (parsed === undefined) {
     return { ok: false, error: { code: 'bad-args', message: url === '' ? 'url 不能为空' : `仅支持 http/https 地址: ${url}` } }
   }
-  // 1. 先在当前 session group 里查已有 tab（同页）→ 切回，不重复新建
-  const existing = await findTabByPage(parsed.href)
-  if (existing?.id !== undefined) {
-    tabSessions.current().workingTabId = existing.id
-    return { ok: true, result: { text: `已切换到已有标签页 ${parsed.href}…` } }
-  }
-  // 2. 否则新建并等待加载完成（紧接着的 snapshot 需要完整 DOM），并自动附新页快照
-  const tab = await createTabInGroup(parsed.href, sessionId, title)
-  let text = `已在后台新标签页打开 ${parsed.href}…`
+  const { tab, group, reused } = await openGroupedTab(session, parsed, call.args.group, title, groupEnabled, true)
+  let text = `${reused ? '已切换到已有标签页' : '已在后台新标签页打开'} [${tab.id}] ${parsed.href}${formatGroup(group)}`
+  if (reused) return { ok: true, result: { text } }
+  // 新建并等待加载完成（紧接着的 snapshot 需要完整 DOM），自动附新页快照。
   if (tab.id !== undefined) {
     await waitForTabComplete(tab.id)
     const snapshot = await snapshotTabAfterNavigation(tab.id, budget)
@@ -302,32 +389,36 @@ async function navigateAction(call: ToolCall, sessionId: string | undefined, tit
   return { ok: true, result: { text } }
 }
 
-/** 在当前 session group 里查找「相同页面（origin+pathname+search，忽略 hash）」的 tab。 */
-async function findTabByPage(url: string): Promise<chrome.tabs.Tab | undefined> {
-  // 还没建 group 时不检测，直接新建 + 建 group，避免切到用户没关的 tab
-  const groupId = tabSessions.current().groupId
-  if (groupId === undefined) return undefined
-  const target = new URL(url)
-  const tabs = await browser.tabs.query({})
-  return tabs.find((t) => {
-    // 只查当前 session 的 group
-    if (t.groupId !== groupId) return false
-    if (t.url === undefined || !/^https?:\/\//.test(t.url)) return false
-    try {
-      const u = new URL(t.url)
-      return u.origin === target.origin && u.pathname === target.pathname && u.search === target.search
-    } catch { return false }
-  })
+/** A fragment change alone doesn't make a different page for navigate deduplication. */
+function isSamePage(url: string | undefined, target: URL): boolean {
+  const page = url === undefined ? undefined : safeHttpUrl(url)
+  return page !== undefined && page.origin === target.origin && page.pathname === target.pathname && page.search === target.search
 }
 
-/** browser_click：先让 content script 解析目标元素；若是链接则新建标签页 + 入 group，否则普通点击。 */
-async function clickAction(call: ToolCall, sessionId: string | undefined, budget: ContentBudget | undefined, title?: string): Promise<ToolAnswer> {
+const popupObservations = new PopupObservations()
+const activeClicks = new Map<number, { count: number; exclusive: boolean }>()
+// Firefox can report the same child via tabs.onCreated and webNavigation.
+const observedChildren = new Map<number, { sourceId: number; until: number }>()
+type NewTabResult = { status: 'opened'; tabId: number; group?: GroupRecord } | { status: 'none' | 'ambiguous' | 'cancelled' }
+
+function withNewTabResult(answer: ToolAnswer, newTab: NewTabResult, note = ''): ToolAnswer {
+  if (!answer.ok) return answer
+  const base = (answer.result as { text?: string } | undefined)?.text ?? ''
+  return { ok: true, result: { text: `${base}${note === '' ? '' : `\n${note}`}`, newTab } }
+}
+
+/** browser_click resolves a target once and optionally verifies a native popup. */
+async function clickAction(call: ToolCall, budget: ContentBudget | undefined, session: SessionTabState, signal: AbortSignal, expiresAt?: number): Promise<ToolAnswer> {
+  if (call.args.expectNewTab !== undefined && typeof call.args.expectNewTab !== 'boolean') {
+    return { ok: false, error: { code: 'bad-args', message: 'expectNewTab 必须为布尔值。' } }
+  }
   // 快照编号来自工作 tab：优先在工作 tab 上解析目标元素，失效时回退活动 tab。
-  const state = tabSessions.current()
-  let tab = state.workingTabId === undefined
+  const workingTabId = session.workingTabId
+  const workingRevision = session.workingTabRevision
+  let tab = workingTabId === undefined
     ? undefined
-    : await browser.tabs.get(state.workingTabId).catch(() => undefined)
-  if (state.workingTabId !== undefined && tab === undefined) {
+    : await browser.tabs.get(workingTabId).catch(() => undefined)
+  if (workingTabId !== undefined && tab === undefined) {
     // The snapshot's indices came from the now-closed working tab; resolving
     // them in a different tab could open an unrelated link.
     return { ok: false, error: { code: 'no-active-tab', message: '工作标签页已关闭，请重新 browser_snapshot' } }
@@ -338,37 +429,104 @@ async function clickAction(call: ToolCall, sessionId: string | undefined, budget
   if (tab?.id === undefined) {
     return { ok: false, error: { code: 'no-active-tab', message: '没有活动的标签页可操作' } }
   }
-  try {
-    const frameId = typeof call.args.frame === 'number' && Number.isInteger(call.args.frame) && call.args.frame >= 0
-      ? call.args.frame
-      : 0
-    const info = await browser.tabs.sendMessage(tab.id, { type: 'DSH_RESOLVE_ELEMENT', index: call.args.index }, { frameId })
-    const resolved = info as { isLink?: boolean; href?: string } | undefined
-    if (resolved?.isLink === true && typeof resolved.href === 'string') {
-      const parsed = safeHttpUrl(resolved.href)
-      if (parsed !== undefined) {
-        const opened = await createTabInGroup(parsed.href, sessionId, title)
-        let text = `已在后台新标签页打开 ${parsed.href}…`
-        if (opened.id !== undefined) {
-          await waitForTabComplete(opened.id)
-          const snapshot = await snapshotTabAfterNavigation(opened.id, budget)
-          if (snapshot !== undefined) text += `\n\n${snapshot}`
-        }
-        return { ok: true, result: { text } }
-      }
-    }
-  } catch {
-    // content script 未就绪或解析失败：回退到普通 dispatch（会触发注入恢复）。
+  const source = tab as chrome.tabs.Tab & { id: number }
+  const expecting = call.args.expectNewTab === true
+  const pending = activeClicks.get(source.id)
+  if (pending !== undefined && (pending.exclusive || expecting)) {
+    return { ok: false, error: { code: 'action-failed', message: '同一标签已有点击正在处理；本次未点击。' } }
   }
-  const frameId = typeof call.args.frame === 'number' && Number.isInteger(call.args.frame) && call.args.frame >= 0
-    ? call.args.frame
-    : 0
-  return dispatchToolCall(call, budget, state.workingTabId, frameId)
+  const lease = pending ?? { count: 0, exclusive: expecting }
+  lease.count++
+  activeClicks.set(source.id, lease)
+  const isValid = () => !signal.aborted && session.workingTabRevision === workingRevision
+  try {
+    return await dispatchClick(call, budget, session, source, signal, isValid, expiresAt)
+  } finally {
+    if (--lease.count === 0) activeClicks.delete(source.id)
+  }
+}
+
+async function dispatchClick(
+  call: ToolCall, budget: ContentBudget | undefined, session: SessionTabState,
+  tab: chrome.tabs.Tab & { id: number }, signal: AbortSignal, isValid: () => boolean, expiresAt?: number,
+): Promise<ToolAnswer> {
+  const changed: ToolAnswer = { ok: false, error: { code: 'action-failed', message: '工作页已变化或调用已取消，本次未点击。' } }
+  const verifyDispatch = async (dispatch: () => Promise<ToolAnswer>): Promise<ToolAnswer> => {
+    if (!isValid()) return changed
+    if (call.args.expectNewTab !== true) return dispatch()
+    // Leave a little room to send the result back before the bridge timeout.
+    const timeoutMs = expiresAt === undefined ? 2_000 : Math.min(2_000, expiresAt - Date.now() - 100)
+    if (timeoutMs <= 0) return { ok: false, error: { code: 'timeout', message: '调用剩余时间不足，本次未点击。' } }
+    const observation = popupObservations.start(tab.id, { signal, isValid, timeoutMs })
+    if (observation.status === 'busy') return { ok: false, error: { code: 'action-failed', message: '此标签已有新页观察，本次未点击。' } }
+    try {
+      const answer = await dispatch()
+      if (!answer.ok) return answer
+      const observed = await observation.result
+      if (observed.status === 'opened' && isValid()) {
+        const child = await browser.tabs.get(observed.tabId).catch(() => undefined)
+        const liveSource = await browser.tabs.get(tab.id).catch(() => undefined)
+        if (child !== undefined && liveSource !== undefined && isValid()) {
+          const group = await inheritOpenedTab(session, liveSource, child)
+          return withNewTabResult(answer, { status: 'opened', tabId: observed.tabId, ...(group === undefined ? {} : { group }) },
+            `观察到来源标签 [${tab.id}] 打开新标签 [${observed.tabId}]${formatGroup(group)}。请验证是否加载了目标页面。`)
+        }
+      }
+      const status = !isValid() || observed.status === 'cancelled' ? 'cancelled' : observed.status === 'ambiguous' ? 'ambiguous' : 'none'
+      const note = status === 'ambiguous' ? '观察到多个派生标签，未自动切换。' : status === 'cancelled' ? '来源页变化或观察已取消，未确认新标签。' : '未观察到仍存在的新标签；不代表浏览器一定拦截。'
+      return withNewTabResult(answer, { status }, `${note}先核对现有结果；如仍未打开，优先尝试可确认的其他入口或已知地址。`)
+    } finally { observation.cancel() }
+  }
+
+  if (call.args.screenshotPoint !== undefined) {
+    const { screenshotPoint: point, index, selector, x, y, frame } = call.args
+    if (typeof point !== 'object' || point === null || Array.isArray(point)
+      || [index, selector, x, y].some((value) => value !== undefined) || (frame !== undefined && frame !== 0)) {
+      return { ok: false, error: { code: 'bad-args', message: 'screenshotPoint 必须单独用于主帧，不能与 index、selector、x/y 或子帧混用。' } }
+    }
+    const request = point as { screenshotId?: unknown; x?: unknown; y?: unknown }
+    const capture = screenshotBySession.get(session)
+    if (capture?.viewport === undefined || typeof request.screenshotId !== 'string' || capture.screenshotId !== request.screenshotId
+      || capture.targetId !== tab.id || capture.capturedAt === undefined || Date.now() - capture.capturedAt >= SCREENSHOT_POINT_TTL_MS
+      || session.workingTabRevision !== capture.workingRevision) {
+      return { ok: false, error: { code: 'action-failed', message: '截图已过期、已使用或不对应当前工作标签页，未执行点击。请重新截图。' } }
+    }
+    if (screenshotCssPoint(capture.viewport, request.x, request.y) === undefined) {
+      return { ok: false, error: { code: 'bad-args', message: '截图坐标 x/y 必须是原图宽、高各自的比例，在 [0, 1) 内。' } }
+    }
+    return verifyDispatch(() => {
+      screenshotBySession.delete(session)
+      return sendBoundScreenshotClick(tab.id, { ...call, args: { ...call.args, viewport: capture.viewport } })
+    })
+  }
+  if (!isValid()) return changed
+  if (isPlainLeftClick(call.args)) {
+    const checked = await dispatchToolCall(call, budget, tab.id, call.args.frame, 'DSH_RESOLVE_ELEMENT')
+    if (!checked.ok) return checked
+    const resolved = checked.result as { href?: unknown; text?: unknown } | undefined
+    const href = typeof resolved?.href === 'string' ? safeHttpUrl(resolved.href) : undefined
+    if (href !== undefined) {
+      if (!isValid()) return changed
+      const opened = await browser.tabs.create({ url: href.href, active: false, windowId: tab.windowId })
+      const group = await inheritOpenedTab(session, tab, opened, isValid())
+      const target = typeof resolved?.text === 'string' && resolved.text !== '' ? `（${resolved.text}）` : ''
+      let text = `已在后台新标签页打开 ${href.href}${target}。${formatGroup(group)}`
+      if (opened.id !== undefined) {
+        await waitForTabComplete(opened.id)
+        const snapshot = await snapshotTabAfterNavigation(opened.id, budget)
+        if (snapshot !== undefined) text += `\n\n${snapshot}`
+      }
+      const answer = { ok: true, result: { text } }
+      return call.args.expectNewTab !== true ? answer : opened.id === undefined
+        ? withNewTabResult(answer, { status: 'none' }, '未取得新标签 ID，无法确认打开结果。')
+        : withNewTabResult(answer, { status: 'opened', tabId: opened.id, ...(group === undefined ? {} : { group }) }, `新标签 [${opened.id}] 已创建，请验证目标页面。`)
+    }
+  }
+  return verifyDispatch(() => dispatchToolCall(call, budget, tab.id, call.args.frame))
 }
 
 /** browser_back：栈中有上一个 tab 时切回，栈底退化到页面 history.back()。 */
-async function backAction(call: ToolCall, budget: ContentBudget | undefined): Promise<ToolAnswer> {
-  const state = tabSessions.current()
+async function backAction(call: ToolCall, budget: ContentBudget | undefined, state: SessionTabState): Promise<ToolAnswer> {
   const idx = state.tabStack.lastIndexOf(state.workingTabId ?? -1)
   if (idx > 0) {
     state.workingTabId = state.tabStack[idx - 1]
@@ -382,33 +540,38 @@ async function backAction(call: ToolCall, budget: ContentBudget | undefined): Pr
   return dispatchToolCall(call, budget, state.workingTabId)
 }
 
-/** browser_list_tabs：列出当前 session group 的所有 tab。 */
-async function listTabsAction(): Promise<ToolAnswer> {
-  const state = tabSessions.current()
+/** browser_list_tabs：列出本会话拥有的标签页和各任务组。 */
+async function listTabsAction(state: SessionTabState): Promise<ToolAnswer> {
   const tabs = await browser.tabs.query({})
+  const hasLiveGroups = tabs.some((tab) => state.groupById(tab.groupId) !== undefined)
   const items = tabs
-    .filter((t) => state.groupId === undefined || t.groupId === state.groupId)
+    // 尚无会话组时保留查看全部标签页的入口；列出不等于拥有。
+    .filter((t) => !hasLiveGroups || state.ownsTab(t.id, t.groupId) || t.id === state.workingTabId)
     .map((t) => {
       const mark = t.id === state.workingTabId ? ' *' : ''
-      return `[${t.id}]${mark} ${t.title ?? '(无标题)'} ${t.url ?? ''}`
+      const group = state.groupById(t.groupId)
+      const grouping = group !== undefined ? formatGroup(group)
+        : t.groupId !== undefined && t.groupId >= 0 ? `（外部分组 [${t.groupId}]）`
+          : t.id !== undefined && (state.openedTabs.has(t.id) || t.id === state.workingTabId) ? formatGroup(undefined) : ''
+      return `[${t.id}]${mark} ${t.title ?? '(无标题)'} ${t.url ?? ''}${grouping}`
     })
   return { ok: true, result: { text: items.length > 0 ? items.join('\n') : '(无标签页)' } }
 }
 
 /** browser_open_tab：后台打开并归组，等待加载完成后返回 tab id（不带快照，按需再 follow/navigate）。 */
-async function openTabAction(call: ToolCall, sessionId: string | undefined, title?: string): Promise<ToolAnswer> {
+async function openTabAction(call: ToolCall, session: SessionTabState, groupEnabled: boolean, title?: string): Promise<ToolAnswer> {
   const url = typeof call.args.url === 'string' ? call.args.url : ''
   const parsed = safeHttpUrl(url)
   if (parsed === undefined) {
     return { ok: false, error: { code: 'bad-args', message: url === '' ? 'url 不能为空' : `仅支持 http/https 地址: ${url}` } }
   }
-  const tab = await createTabInGroup(parsed.href, sessionId, title ?? titleFromUrl(parsed.href))
+  const { tab, group } = await openGroupedTab(session, parsed, call.args.group, title, groupEnabled, false)
   if (tab.id !== undefined) await waitForTabComplete(tab.id)
-  return { ok: true, result: { text: `已打开标签页 [${tab.id}] ${parsed.href}` } }
+  return { ok: true, result: { text: `已打开标签页 [${tab.id}] ${parsed.href}${formatGroup(group)}` } }
 }
 
 /** browser_follow_tab：把会话工作 tab 切到指定 id（不动用户的分组）。 */
-async function followTabAction(call: ToolCall): Promise<ToolAnswer> {
+async function followTabAction(call: ToolCall, state: SessionTabState): Promise<ToolAnswer> {
   const tabId = call.args.tabId
   if (typeof tabId !== 'number' || !Number.isInteger(tabId)) {
     return { ok: false, error: { code: 'bad-args', message: 'tabId 必须是整数' } }
@@ -418,17 +581,21 @@ async function followTabAction(call: ToolCall): Promise<ToolAnswer> {
     return { ok: false, error: { code: 'no-active-tab', message: `标签页 ${tabId} 不存在` } }
   }
   if (!/^https?:\/\//.test(tab.url ?? '')) {
-    return { ok: false, error: { code: 'action-failed', message: `标签页 ${tabId} 不是 http/https 页面，无法注入` } }
+    // 与「权限不足」区分开：这条是页面类型不支持，改权限级别也解决不了。
+    return {
+      ok: false,
+      error: {
+        code: 'unsupported-page',
+        message: `标签页 ${tabId} 是 ${describePageKind(tab.url ?? '')}，浏览器扩展不能在该类页面注入内容脚本；请先切到一个普通网页。`,
+      },
+    }
   }
-  const state = tabSessions.current()
-  state.workingTabId = tabId
-  pushTab(state.tabStack, tabId)
+  state.useTab(tabId)
   return { ok: true, result: { text: `工作标签页已切换到 [${tabId}] ${tab.title ?? ''} ${tab.url ?? ''}` } }
 }
 
 /** browser_close_tab：只允许关闭本会话打开/归入本组的 tab（用户的 tab 拒绝）。 */
-async function closeTabAction(call: ToolCall): Promise<ToolAnswer> {
-  const state = tabSessions.current()
+async function closeTabAction(call: ToolCall, state: SessionTabState): Promise<ToolAnswer> {
   const tabId = typeof call.args.tabId === 'number' ? call.args.tabId : state.workingTabId
   if (tabId === undefined) {
     return { ok: false, error: { code: 'no-active-tab', message: '没有可关闭的标签页' } }
@@ -437,9 +604,7 @@ async function closeTabAction(call: ToolCall): Promise<ToolAnswer> {
   if (tab === undefined) {
     return { ok: false, error: { code: 'no-active-tab', message: `标签页 ${tabId} 不存在` } }
   }
-  const owned = state.tabStack.includes(tabId)
-    || (state.groupId !== undefined && tab.groupId === state.groupId)
-  if (!owned) {
+  if (!state.ownsTab(tabId, tab.groupId)) {
     return { ok: false, error: { code: 'approval-denied', message: `标签页 ${tabId} 不属于本会话，拒绝关闭用户自己的标签页` } }
   }
   await browser.tabs.remove(tabId)
@@ -447,7 +612,7 @@ async function closeTabAction(call: ToolCall): Promise<ToolAnswer> {
 }
 
 /** In-flight tool calls that a bridge tool.cancel can still withdraw. */
-const inflightToolCalls = new Map<string, { cancelled: boolean }>()
+const inflightToolCalls = new Map<string, AbortController>()
 
 /** Route one tool.call frame to the active tab and answer over the bridge. */
 function routeToolCall(call: ToolCall, expiresAt: number | undefined, sessionId: string | undefined, title: string | undefined): void {
@@ -457,9 +622,9 @@ function routeToolCall(call: ToolCall, expiresAt: number | undefined, sessionId:
     bridge.send({ t: 'tool.result', id: call.id, ok: false, error: { code: 'timeout', message: '调用到达时已过期，未执行' } })
     return
   }
-  const state = { cancelled: false }
+  const state = new AbortController()
   inflightToolCalls.set(call.id, state)
-  ensureSession(sessionId)
+  const session = tabSessions.ensure(sessionId)
   const budget = caps === null
     ? undefined
     : { maxItems: caps.maxInteractiveItems, maxChars: caps.snapshotMaxChars }
@@ -474,23 +639,23 @@ function routeToolCall(call: ToolCall, expiresAt: number | undefined, sessionId:
   }
   void Promise.resolve(authorizeToolCall(call)).then(async (authorized) => {
     if (!authorized.ok) return authorized.answer
-    if (state.cancelled) return { ok: false as const, error: { code: 'cancelled' as const, message: '审批期间调用已取消' } }
-    return executeToolCall(call, sessionId, title, budget)
+    if (state.signal.aborted) return { ok: false as const, error: { code: 'cancelled' as const, message: '审批期间调用已取消' } }
+    return executeToolCall(call, session, sessionId !== undefined, title, budget, state.signal, expiresAt)
   }).then((answer) => {
     // 调用方已超时/取消（server 已 tool.cancel 并在本地结算）：
     // 迟到的结果直接丢弃，过期动作不能被记为成功。
-    if (state.cancelled) return
+    if (state.signal.aborted) return
     sendAnswer(answer)
   }).catch((error: unknown) => {
     // executeToolCall/authorizeToolCall may throw (tab removed, tabs.group
     // rejected, webNavigation failure). Without this handler the promise
     // rejects unobserved and the host waits the full tool timeout while the
     // inflight entry leaks forever.
-    if (!state.cancelled) {
+    if (!state.signal.aborted) {
       sendAnswer({ ok: false, error: { code: 'internal', message: `浏览器动作失败: ${error instanceof Error ? error.message : String(error)}` } })
     }
   }).finally(() => {
-    inflightToolCalls.delete(call.id)
+    if (inflightToolCalls.get(call.id) === state) inflightToolCalls.delete(call.id)
   })
 }
 
@@ -505,32 +670,29 @@ function authorizeToolCall(
 }
 
 /** 执行已通过审批的工具调用。 */
-async function executeToolCall(call: ToolCall, sessionId: string | undefined, title: string | undefined, budget: ContentBudget | undefined): Promise<ToolAnswer> {
+async function executeToolCall(call: ToolCall, session: SessionTabState, groupEnabled: boolean, title: string | undefined, budget: ContentBudget | undefined, signal: AbortSignal, expiresAt?: number): Promise<ToolAnswer> {
   if (call.name === 'browser_navigate') {
-    return navigateAction(call, sessionId, title, budget)
+    return navigateAction(call, session, groupEnabled, title, budget)
   } else if (call.name === 'browser_click') {
-    return clickAction(call, sessionId, budget, title)
+    return clickAction(call, budget, session, signal, expiresAt)
   } else if (call.name === 'browser_screenshot') {
-    return screenshotAction()
+    return screenshotAction(session)
   } else if (call.name === 'browser_back') {
-    return backAction(call, budget)
+    return backAction(call, budget, session)
   } else if (call.name === 'browser_list_tabs') {
-    return listTabsAction()
+    return listTabsAction(session)
   } else if (call.name === 'browser_open_tab') {
-    return openTabAction(call, sessionId, title)
+    return openTabAction(call, session, groupEnabled, title)
   } else if (call.name === 'browser_follow_tab') {
-    return followTabAction(call)
+    return followTabAction(call, session)
   } else if (call.name === 'browser_close_tab') {
-    return closeTabAction(call)
+    return closeTabAction(call, session)
   } else if (call.name === 'browser_snapshot') {
     // iframe 聚合：主帧 80% 预算，子帧按需注入后各分一份，结果附在主帧快照后。
-    return dispatchAggregatedSnapshot(call, budget, tabSessions.current().workingTabId)
+    return dispatchAggregatedSnapshot(call, budget, session.workingTabId)
   }
-  // iframe 内元素操作：args.frame 指定目标 frame（编号见快照的 iframe 小节）。
-  const frameId = typeof call.args.frame === 'number' && Number.isInteger(call.args.frame) && call.args.frame >= 0
-    ? call.args.frame
-    : 0
-  return dispatchToolCall(call, budget, tabSessions.current().workingTabId, frameId)
+  // iframe 内元素操作：args.frame 可以是编号，也可以是 iframe 的 URL 片段。
+  return dispatchToolCall(call, budget, session.workingTabId, call.args.frame)
 }
 
 /** (Re)start the bridge with the current settings. 零配置：地址留空时自动探测；回环连接无需 token。 */
@@ -587,7 +749,7 @@ async function startBridge(): Promise<void> {
         } else if (frame.t === 'tool.call') routeToolCall(frame, frame.expiresAt, frame.sessionId, frame.title)
         else if (frame.t === 'tool.cancel') {
           const entry = inflightToolCalls.get(frame.id)
-          if (entry !== undefined) entry.cancelled = true
+          entry?.abort()
         }
         // rpc.result is settled by the rpc facade (wrapped below).
       },
@@ -707,71 +869,92 @@ browser.runtime.onConnect.addListener((port) => {
 })
 
 // ---- Tab follow & group ----
-// 点击导致页面自己开新 tab（target=_blank / window.open）时，
-// 工作 tab 跟随到新 tab，并归入当前 session 的 group。
-// openerTabId 在 onCreated 时可能尚未设置（Firefox 异步），故用 onActivated 兜底。
-// 兜底窗口必须短：用户手动新建并激活的 tab 也会命中 onCreated(无 opener)→onActivated
-// 序列，没有 TTL 的话会被误收编为工作 tab 并拉进会话 group。
-
-/** 兜底跟随的收录窗口：页面自动打开的新 tab 应在极短时间内激活。 */
-const PENDING_FOLLOW_TTL_MS = 10_000
-
-const pendingFollowTabs = new Map<number, number>()
-
-/** 惰性清理过期兜底条目（Map 只在此处增长，规模极小）。 */
-function prunePendingFollowTabs(): void {
-  const now = Date.now()
-  for (const [tabId, createdAt] of pendingFollowTabs) {
-    if (now - createdAt > PENDING_FOLLOW_TTL_MS) pendingFollowTabs.delete(tabId)
+/** Adopt a verified new tab without guessing a group or stealing an existing tab. */
+async function inheritOpenedTab(
+  session: SessionTabState,
+  source: chrome.tabs.Tab,
+  opened: chrome.tabs.Tab,
+  follow = true,
+): Promise<GroupRecord | undefined> {
+  if (opened.id === undefined) return undefined
+  session.openedTabs.add(opened.id)
+  if (follow) session.useTab(opened.id)
+  const inherited = session.groupById(source.groupId)
+  const existing = session.groupById(opened.groupId)
+  if (inherited === undefined || inherited.id === opened.groupId || source.windowId !== opened.windowId) return existing
+  try {
+    return await applyGroupTarget(opened, session, { kind: 'existing', group: inherited })
+  } catch {
+    return existing
   }
 }
 
-/** 工作 tab 跟随到新 tab，并归组。 */
-function followTab(tab: chrome.tabs.Tab): void {
-  if (tab.id === undefined) return
-  const state = tabSessions.current()
-  state.workingTabId = tab.id
-  pushTab(state.tabStack, tab.id)
-  if (state.groupId !== undefined) {
-    void browser.tabs.group({ tabIds: [tab.id], groupId: state.groupId }).catch(() => {})
+function followCreatedTab(sourceId: number, tabId: number): void {
+  const now = Date.now()
+  for (const [childId, record] of observedChildren) if (record.until <= now) observedChildren.delete(childId)
+  if (observedChildren.has(tabId)) return
+  // This bounds correlation to the declared source and the click's observation
+  // window. While it owns the outcome, don't independently follow a candidate.
+  if (popupObservations.observe(sourceId, tabId)) {
+    observedChildren.set(tabId, { sourceId, until: now + 10_000 })
+    if (observedChildren.size > 64) observedChildren.delete(observedChildren.keys().next().value!)
+    return
   }
+  const current = tabSessions.current()
+  const currentMatches = current.workingTabId === sourceId
+  const candidates = (currentMatches ? [current] : tabSessions.workingSessions(sourceId))
+    .map((session) => ({ session, revision: session.workingTabRevision }))
+  if (candidates.length === 0) return
+  // If the opening tab just became the session's working tab, first allow its
+  // own grouping to complete. Do not delay unrelated sessions.
+  void Promise.all(candidates.map(({ session }) => pendingTabOpens.get(session)?.catch(() => {}))).then(async () => {
+    const [source, child] = await Promise.all([
+      browser.tabs.get(sourceId),
+      browser.tabs.get(tabId),
+    ])
+    const matches = currentMatches ? candidates : candidates.filter(({ session }) => session.ownsTab(sourceId, source.groupId))
+    if (matches.length !== 1) return
+    const { session, revision } = matches[0]
+    // The source captured from the creation event still governs this child's
+    // grouping. A newer working-tab decision must not be overwritten, though.
+    if (!session.openedTabs.has(tabId)) {
+      await inheritOpenedTab(session, source, child, session.workingTabRevision === revision)
+    }
+  }).catch(() => {})
 }
 
 browser.tabs.onCreated.addListener((tab) => {
-  if (tab.openerTabId !== undefined) {
-    if (tab.openerTabId === tabSessions.current().workingTabId) followTab(tab)
-  } else if (tab.id !== undefined) {
-    prunePendingFollowTabs()
-    pendingFollowTabs.set(tab.id, Date.now())
-  }
+  if (tab.id !== undefined && tab.openerTabId !== undefined) followCreatedTab(tab.openerTabId, tab.id)
+})
+// Firefox may omit openerTabId from the initial tabs.onCreated notification.
+// webNavigation supplies the verified source; mere temporal proximity to an
+// activation is never evidence that a user tab came from the working tab.
+browser.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => {
+  followCreatedTab(sourceTabId, tabId)
 })
 
 // tab 关闭时清理：所有 session 的栈剔除死 id、工作 tab 引用置空。
 browser.tabs.onRemoved.addListener((tabId) => {
-  pendingFollowTabs.delete(tabId)
+  popupObservations.cancelSource(tabId)
+  observedChildren.delete(tabId)
   tabSessions.removeTab(tabId)
 })
+browser.tabGroups?.onRemoved?.addListener(({ id }) => { tabSessions.removeGroup(id) })
 
+let activationSequence = 0
 browser.tabs.onActivated.addListener((activeInfo) => {
-  const createdAt = pendingFollowTabs.get(activeInfo.tabId)
-  if (createdAt !== undefined) {
-    pendingFollowTabs.delete(activeInfo.tabId)
-    // 超过收录窗口才激活的 tab 是用户手动打开的，不自动跟随。
-    if (Date.now() - createdAt > PENDING_FOLLOW_TTL_MS) return
-    void browser.tabs.get(activeInfo.tabId).then((tab) => {
-      // 只跟随 http/https 网页（排除 about:newtab 等用户手动开的 tab）
-      if (!/^https?:\/\//.test(tab.url ?? '')) return
-      followTab(tab)
-    }).catch(() => {})
-    return
-  }
-  // 用户手动切换标签页：agent 自己的 tab（同 group）静默跟随；外部 tab 不打断——
-  // 工作 tab 保持原样（交接询问卡已移除，避免浏览时打扰）。
-  const state = tabSessions.current()
-  if (activeInfo.tabId === state.workingTabId) return
+  const sequence = ++activationSequence
+  const session = tabSessions.current()
+  const revision = session.workingTabRevision
+  if (activeInfo.tabId === session.workingTabId) return
   void browser.tabs.get(activeInfo.tabId).then((tab) => {
-    if (!/^https?:\/\//.test(tab.url ?? '')) return
-    if (state.groupId !== undefined && tab.groupId === state.groupId) followTab(tab)
+    const observed = observedChildren.get(activeInfo.tabId)
+    if (sequence !== activationSequence || session.workingTabRevision !== revision
+      || (observed !== undefined && activeClicks.get(observed.sourceId)?.exclusive === true)) return
+    // Manual activation only changes the pointer. Never regroup the activated tab.
+    if (/^https?:\/\//.test(tab.url ?? '') && session.ownsTab(activeInfo.tabId, tab.groupId)) {
+      session.useTab(activeInfo.tabId)
+    }
   }).catch(() => {})
 })
 
