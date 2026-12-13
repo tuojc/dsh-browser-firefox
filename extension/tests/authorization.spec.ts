@@ -28,6 +28,7 @@ describe('classifyTool', () => {
     expect(classifyTool('browser_type', {})).toBe('action')
     expect(classifyTool('browser_navigate', {})).toBe('action')
     expect(classifyTool('browser_scroll', {})).toBe('action')
+    expect(classifyTool('browser_scroll_into_view', {})).toBe('action')
   })
 })
 

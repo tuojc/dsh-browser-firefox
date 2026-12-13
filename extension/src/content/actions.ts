@@ -127,6 +127,8 @@ export async function runAction(action: string, args: Record<string, unknown>, c
       return pressAction(args, ctx)
     case 'browser_scroll':
       return scrollAction(args, ctx)
+    case 'browser_scroll_into_view':
+      return scrollIntoViewAction(args, ctx)
     case 'browser_navigate':
       return navigateAction(args)
     case 'browser_back':
@@ -624,6 +626,53 @@ async function scrollAction(args: Record<string, unknown>, ctx: ActionContext): 
     : ''
   return {
     text: `已滚动 ${scope}（${direction}，位移 ${moved}px，位置 ${Math.round(after)}/${container.scrollHeight}）${exhausted}。${autoDelta(ctx)}`,
+  }
+}
+
+/** Scroll an arbitrary laid-out element into view without requiring it to be a scroll container. */
+async function scrollIntoViewAction(args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
+  const selector = typeof args.selector === 'string' && args.selector.trim() !== '' ? args.selector.trim() : undefined
+  if (selector === undefined) throw new ActionError('bad-args', 'selector 不能为空')
+  const index = args.index === undefined ? 0 : args.index
+  if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+    throw new ActionError('bad-args', `index 必须是非负整数，收到 ${String(index)}`)
+  }
+  const block = args.block === undefined ? 'center' : args.block
+  if (block !== 'start' && block !== 'center' && block !== 'end' && block !== 'nearest') {
+    throw new ActionError('bad-args', `block 只支持 start/center/end/nearest，收到 ${String(block)}`)
+  }
+
+  let matches: Element[]
+  try {
+    matches = queryAllDeep(selector)
+  } catch (cause) {
+    throw new ActionError('bad-args', `selector 无效：${cause instanceof Error ? cause.message : String(cause)}`)
+  }
+  const el = matches[index]
+  if (el === undefined) {
+    throw new ActionError('action-failed', `选择器 ${selector} 共匹配 ${matches.length} 个元素，没有序号 ${index}。请调整选择器或 index。`)
+  }
+  const before = el.getBoundingClientRect()
+  if (before.width <= 0 || before.height <= 0) {
+    throw new ActionError('action-failed', `${selector} 的目标当前没有布局尺寸（可能隐藏或尚未加载）。请先 browser_wait 等它可见后再滚动。`)
+  }
+
+  el.scrollIntoView({ block, inline: 'nearest', behavior: 'instant' })
+  await settle()
+  const rect = el.getBoundingClientRect()
+  const visibleWidth = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0))
+  const visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0))
+  const viewportRatio = rect.width > 0 && rect.height > 0
+    ? Math.min(1, (visibleWidth * visibleHeight) / (rect.width * rect.height))
+    : 0
+  const geometry = [rect.left, rect.top, rect.width, rect.height].map(value => Math.round(value)).join(', ')
+  const intersection = viewportRatio > 0
+    ? `与视口几何相交约 ${Math.round(viewportRatio * 100)}%`
+    : '当前与视口没有几何相交'
+  return {
+    text: `已按 ${block} 滚动到 ${selector} 的第 ${index + 1} 个匹配（共 ${matches.length} 个）：${describeElement(el)}。`
+      + `${intersection}；矩形 [left, top, width, height] = [${geometry}]。`
+      + `这里只报告几何位置，图片解码、祖先裁剪和遮挡仍需截图确认。${autoDelta(ctx)}`,
   }
 }
 

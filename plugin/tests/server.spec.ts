@@ -229,6 +229,18 @@ describe('BridgeServer', () => {
     }
   })
 
+  it('accepts mixed peer versions and negotiates scrollIntoView independently', async () => {
+    const mismatches: string[] = []
+    const h = await startBridge({ version: '0.5.8', onVersionMismatch: (v) => { mismatches.push(v) } })
+    harnesses.push(h)
+    const { ws, frames } = await connect(h.url)
+    send(ws, { t: 'hello', token: TOKEN, caps: { ...CAPS, scrollIntoView: true }, version: '0.5.7' })
+    await waitFor(() => frames.some((f) => f.t === 'hello.ok'))
+    expect(h.bridge.clientSupportsScrollIntoView()).toBe(true)
+    expect(mismatches).toEqual([])
+    ws.close()
+  })
+
   it('omits version in hello.ok when the plugin version is unknown', async () => {
     const { server, url } = await startBridge()
     try {

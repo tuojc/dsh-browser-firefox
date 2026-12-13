@@ -205,6 +205,15 @@ describe('approval frames and caps', () => {
     expect(isClientFrame(resolved!)).toBe(false)
   })
 
+  it('negotiates scrollIntoView while tolerating older peers', () => {
+    const caps = { snapshotMaxChars: 1, maxInteractiveItems: 1 }
+    expect(parseBridgeFrame(JSON.stringify({ t: 'hello', token: 'x', caps: { ...caps, scrollIntoView: true } })))
+      .toEqual({ t: 'hello', token: 'x', caps: { ...caps, scrollIntoView: true } })
+    expect(parseBridgeFrame(JSON.stringify({ t: 'hello', token: 'x', caps })))
+      .toEqual({ t: 'hello', token: 'x', caps })
+    expect(parseBridgeFrame(JSON.stringify({ t: 'hello', token: 'x', caps: { ...caps, scrollIntoView: 'yes' } }))).toBeUndefined()
+  })
+
   it('tolerates an approvals cap and rejects a non-boolean one', () => {
     const caps = { snapshotMaxChars: 1, maxInteractiveItems: 1 }
     expect(parseBridgeFrame(JSON.stringify({ t: 'hello', token: 'x', caps: { ...caps, approvals: true } })))

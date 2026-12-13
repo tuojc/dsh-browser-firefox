@@ -10,7 +10,7 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { t, type MessageKey } from './i18n.ts'
 import { droppedFiles, isFileDrag } from './file-drop.ts'
-import type { BridgeCaps } from 'dsh-browser-firefox/src/protocol.ts'
+import { BRIDGE_PEER_VERSION_RANGE, type BridgeCaps } from 'dsh-browser-firefox/src/protocol.ts'
 import { sessionFollowArgs } from 'dsh-browser-firefox/src/session-follow.ts'
 import type { BridgeState } from '../background/bridge.ts'
 import { connectPanel, PanelRpcError, type PanelApi, type PanelSettings } from './api.ts'
@@ -1096,6 +1096,7 @@ export function App(): React.JSX.Element {
               <dd>{pluginVersionLabel(pluginVersion, state)}</dd>
             </div>
           </dl>
+          <p className="hint">{t('settings.versionCompatibility', [BRIDGE_PEER_VERSION_RANGE])}</p>
           {versionMismatch(extensionVersion, pluginVersion) && (
             <p className="settings-warning" role="alert">
               {t('settings.versionMismatch')}
@@ -1145,7 +1146,7 @@ export function App(): React.JSX.Element {
       )}
       {versionMismatch(extensionVersion, pluginVersion) && (
         <div className="auth-banner mismatch-banner" role="alert">
-          {t('banner.versionMismatch', [pluginVersion ?? '', extensionVersion])}
+          {t('banner.versionMismatch', [pluginVersion ?? '', extensionVersion, BRIDGE_PEER_VERSION_RANGE])}
         </div>
       )}
       {hostPermission === false && (

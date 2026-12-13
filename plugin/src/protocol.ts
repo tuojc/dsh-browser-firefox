@@ -106,8 +106,8 @@ export interface ToolError {
  * own actions; the numeric bounds shape page snapshots. Optional booleans are
  * feature advertisements: a peer that does not know a flag simply leaves it
  * undefined, and the feature stays off for that pairing (graceful
- * cross-version degradation; same-version pairing is still the support
- * contract). Legacy 0.4.x `textOnly` is gone: DeepSeek routes on the 0.1.2
+ * cross-version degradation inside the supported version range). Legacy
+ * 0.4.x `textOnly` is gone: DeepSeek routes on the 0.1.2
  * line read images natively, so screenshots now cross the bridge as image
  * blocks instead of file paths.
  */
@@ -122,6 +122,8 @@ export interface BridgeCaps {
   approvals?: boolean
   /** Client advertises it understands the `ui.attached` frame (0.5.2+); absent means the bridge cannot tell whether a panel is open. */
   panelPresence?: boolean
+  /** Client can scroll an arbitrary element into view (0.5.8+); absent on older extensions. */
+  scrollIntoView?: boolean
 }
 
 /** Largest raw attachment the bridge accepts for verbatim DSH staging (20 MiB). */
@@ -418,6 +420,7 @@ function isCaps(value: unknown): value is BridgeCaps {
     && (caps.questions === undefined || typeof caps.questions === 'boolean')
     && (caps.approvals === undefined || typeof caps.approvals === 'boolean')
     && (caps.panelPresence === undefined || typeof caps.panelPresence === 'boolean')
+    && (caps.scrollIntoView === undefined || typeof caps.scrollIntoView === 'boolean')
 }
 
 /** Narrow one question item; unknown extra keys (e.g. host `intent`) pass through. */
@@ -439,18 +442,52 @@ function isWireFailure(value: unknown): value is RemoteWireFailure {
     && typeof (value as Record<string, unknown>).message === 'string'
 }
 
-/** How many leading segments both components must agree on. */
+/** Number of numeric segments that identify a component's release line. */
 const COMPARED_SEGMENTS = 3
+
+/** Inclusive lower bound for mixed patch releases on the current bridge line. */
+const MIN_MIXED_PEER_VERSION = [0, 5, 7] as const
+/** Exclusive upper bound: 0.6 may change the wire contract and needs a fresh review. */
+const MAX_MIXED_PEER_VERSION = [0, 6, 0] as const
+
+/** Human-readable peer range shared by the compatibility check and sidebar copy. */
+export const BRIDGE_PEER_VERSION_RANGE = '>=0.5.7 <0.6.0'
+
+type VersionPrefix = readonly [number, number, number]
+
+/** Parse the numeric major/minor/patch prefix; later numeric segments are component-local. */
+function versionPrefix(version: string): VersionPrefix | undefined {
+  const parts = version.split('.')
+  if (parts.length < COMPARED_SEGMENTS) return undefined
+  const numbers = parts.slice(0, COMPARED_SEGMENTS).map(part => /^\d+$/.test(part) ? Number(part) : Number.NaN)
+  if (numbers.some(number => !Number.isSafeInteger(number))) return undefined
+  return [numbers[0]!, numbers[1]!, numbers[2]!]
+}
+
+/** Compare two numeric prefixes lexicographically. */
+function compareVersionPrefix(left: VersionPrefix, right: VersionPrefix): number {
+  for (let index = 0; index < COMPARED_SEGMENTS; index += 1) {
+    const a = left[index]!
+    const b = right[index]!
+    if (a !== b) return a - b
+  }
+  return 0
+}
+
+/** Whether one version belongs to the reviewed mixed-release range. */
+function inMixedPeerRange(version: VersionPrefix): boolean {
+  return compareVersionPrefix(version, MIN_MIXED_PEER_VERSION) >= 0
+    && compareVersionPrefix(version, MAX_MIXED_PEER_VERSION) < 0
+}
 
 /**
  * Whether two component versions are compatible.
  *
- * Both ends are released together, but they do not always change together: a
- * fix that only touches the extension should not force a plugin release, yet a
- * plain equality check would flag the pair as mismatched and put a banner in the
- * sidebar. The convention is therefore a fourth, per-component segment —
- * `0.5.7` for a joint release, `0.5.7.1` for an extension-only follow-up — and
- * this function compares only the first three segments.
+ * Firefox can update the extension before the user updates the npm plugin.
+ * Within {@link BRIDGE_PEER_VERSION_RANGE}, mixed patch releases stay connected
+ * and optional capabilities decide which features are available. Identical
+ * numeric prefixes on older releases remain compatible, and a fourth segment
+ * is always component-local.
  *
  * A version with fewer than three segments is compared strictly: `0.5` is not a
  * prefix of `0.5.7` for this purpose, because a two-segment version does not say
@@ -463,17 +500,14 @@ const COMPARED_SEGMENTS = 3
  *
  * @param a - one component's version.
  * @param b - the other component's version.
- * @returns true when the first three segments match, or when both are identical.
+ * @returns true for identical versions, matching numeric prefixes, or two versions inside the mixed-release range.
  */
 export function versionsCompatible(a: string, b: string): boolean {
   if (a === b) return true
-  const left = a.split('.')
-  const right = b.split('.')
-  // A version with fewer than three segments does not say which patch line it
-  // belongs to, so it is never treated as a prefix of a longer one.
-  if (left.length < COMPARED_SEGMENTS || right.length < COMPARED_SEGMENTS) return false
-  for (let index = 0; index < COMPARED_SEGMENTS; index += 1) {
-    if (left[index] !== right[index]) return false
-  }
-  return true
+  const left = versionPrefix(a)
+  const right = versionPrefix(b)
+  // Older releases retain the original matching-prefix behavior. Mixed
+  // patch releases are accepted only inside the reviewed range.
+  if (left === undefined || right === undefined) return false
+  return compareVersionPrefix(left, right) === 0 || (inMixedPeerRange(left) && inMixedPeerRange(right))
 }

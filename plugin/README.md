@@ -6,11 +6,15 @@ The Firefox browser bridge for [DeepSeek Harness](https://github.com/deepseek-ai
 
 ## Quick start
 
-Requires Firefox **140 or later** and DSH on the **0.2.3-alpha** line (**0.2.3-alpha.2** or later on that line). The plugin and extension should share the first three version segments.
+Current version: **0.5.8**. Requires Firefox **140 or later** and **DSH 0.2.3-alpha.2 or later**. DSH 0.3.x requires host plugin **0.5.8 or later**; the bridge compatibility range does not override DSH's peer checks.
 
 1. In DSH, open **Plugins → Add plugin**, enter `dsh-browser-firefox`, then install and enable the published package.
 2. Install the [dsh Browser Assistant](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) companion from Mozilla Add-ons.
 3. In the Firefox extension sidebar, open **Settings**. Paste the contents of `~/.dsh/ext-bridge-token` into **Token**, leave **Bridge address** blank for local discovery, and choose **Save and connect**. Keep the token private.
+
+Host 0.5.8 supports extensions `>=0.5.7 <0.6.0`; extension 0.5.8 supports hosts in the same range. Either component can update independently within the range, without lockstep releases. A fourth segment remains a component-local revision. The version banner appears only when the peer is outside the range, while new features depend on capability negotiation.
+
+`browser_scroll_into_view` requires 0.5.8 or the corresponding capability on both sides. Older hosts do not register it. When a new host is connected to an older extension, calling it asks you to update the extension; existing tools are unaffected.
 
 ## Documentation
 

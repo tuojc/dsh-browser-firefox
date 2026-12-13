@@ -89,9 +89,10 @@ describe('BridgeClient hello version', () => {
     socket.dispatchEvent(new Event('open'))
     await vi.advanceTimersByTimeAsync(0)
 
-    const hello = JSON.parse(sent[0]!) as { t: string; version?: string }
+    const hello = JSON.parse(sent[0]!) as { t: string; version?: string; caps?: { scrollIntoView?: boolean } }
     expect(hello.t).toBe('hello')
     expect(hello.version).toBe('0.4.6')
+    expect(hello.caps?.scrollIntoView).toBe(true)
 
     socket.dispatchEvent(new MessageEvent('message', {
       data: JSON.stringify({ t: 'hello.ok', caps: { snapshotMaxChars: 12000, maxInteractiveItems: 60 }, version: '0.4.5' }),

@@ -1,13 +1,13 @@
 {
   "name": "dsh-browser-extension",
   "description": "Firefox MV3 extension: sidebar chat with a local dsh instance, file attachments delegated to dsh, and browser control through the dsh bridge",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "author": "Yuxiang Lin",
   "license": "MIT",
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=26.12.1"
+    "node": ">=26.13.1"
   },
   "scripts": {
     "build": "node scripts/build.mjs",

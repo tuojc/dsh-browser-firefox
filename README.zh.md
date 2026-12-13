@@ -6,7 +6,7 @@
 
 ## 快速开始
 
-需要 **Firefox 140 或更新版本**，以及 **DSH 0.2.3-alpha 系列**（该系列的 **0.2.3-alpha.2** 或更新版本）。
+当前版本为 **0.5.8**。需要 **Firefox 140 或更新版本**，以及 **DSH 0.2.3-alpha.2 或更新版本**。DSH 0.3.x 必须使用 **0.5.8 或更新版本的宿主插件**；双端兼容区间不能绕过 DSH 的 peer 依赖检查。
 
 1. **在 DSH 安装桥接插件。** 在 DSH 左侧栏打开**插件 → 添加插件**，输入 [`dsh-browser-firefox`](https://www.npmjs.com/package/dsh-browser-firefox)，安装并启用已发布的插件包。
 2. **安装 Firefox 配套扩展。** 从 Mozilla 附加组件站安装 [DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)。
@@ -43,6 +43,7 @@
 | 点击 | `browser_click` 从快照编号 `index`、CSS 选择器 `selector`、视口 CSS 坐标 `x`/`y`、`screenshotPoint` 四种定位中选一种。工具检查遮挡，可用 `expectedTarget` 核对快照里的准确控件名称或卡片归属。 |
 | 悬停、拖拽、输入或按键 | `browser_hover`、`browser_drag`、`browser_type`、`browser_press`。合成拖拽不能伪造受浏览器信任的原生文件拖放。 |
 | 滚动或等待 | `browser_scroll` 默认 `auto`（滚动指针下最近的可滚动容器）；`page` 滚整个页面，`element` 配选择器滚指定容器。`browser_wait` 等页面稳定，或等所选元素处于 `visible`、`present`、`hidden`、`detached` 状态。 |
+| 将元素滚入视口 | `browser_scroll_into_view` 用必填 `selector` 定位已有布局的元素，支持 `>>>`；`index` 是从 0 开始的 CSS 匹配序号（默认 0），`block` 可选 `start`、`center`、`end`、`nearest`（默认 `center`），`frame` 可选。原生滚动会处理嵌套祖先并返回几何位置；不保证图片已解码或目标无遮挡，仍需截图验收。 |
 | 打开或管理标签页 | `browser_navigate`、`browser_open_tab`、`browser_list_tabs`、`browser_follow_tab`、`browser_close_tab`。`browser_back` 可回到跟踪的上一个标签页，否则按页面历史后退；`browser_forward` 和 `browser_reload` 作用于工作页。 |
 | 检查或更新 DOM | `browser_evaluate` 只支持 `count`、`getText`、`querySelectorAll`、`click`、`setValue`，不执行任意 JavaScript。其 `index` 是从 0 开始的 CSS 匹配序号，不是快照编号。 |
 
@@ -61,7 +62,7 @@
 ## 常见问题
 
 - **未连接或显示「需要 Token」：** 确认插件已在正在运行的 DSH 配置中启用、侧边栏 Token 与本地文件一致。先将桥地址留空；自动发现失败且已知本机端口时，可以在侧边栏设置中填写 `ws://127.0.0.1:<端口>`。
-- **出现版本横幅：** 在 Firefox 侧边栏查看**设置 → 版本**。插件和扩展的前三段版本号应一致（第 4 段可不同）。通过 DSH 的**插件**页和 Mozilla 附加组件站获取配套的已发布版本。
+- **出现版本横幅：** 在 Firefox 侧边栏查看**设置 → 版本**。宿主 0.5.8 支持扩展 `>=0.5.7 <0.6.0`，扩展 0.5.8 支持同范围的宿主。区间内可独立更新，不要求锁步；第 4 段仍是单端修订位。只有对端超出区间才显示横幅，新功能由能力协商决定。`browser_scroll_into_view` 需要两端 0.5.8 或对应能力：旧宿主不注册此工具；新宿主连接旧扩展时，调用此工具会提示更新扩展，既有工具不受影响。
 - **能读网页，不能操作：** 检查盾牌权限及待处理的 DSH 审批。`about:` 等 Firefox 内部页和扩展页不是普通网页，切换权限级别也不能访问。
 - **工作页被关掉，或目标变了：** 用 `browser_list_tabs` 和 `browser_follow_tab` 选一个仍打开的页面，再取新快照。若目标被遮挡，或名称、卡片归属已不匹配，先查看新状态，不要盲目重试。
 - **点完没看到打开结果：** 先检查当前页面与已有标签页。可试一个已经确认的其他入口，或在同一任务组打开已确认等效的 HTTP(S) 地址。如果网站需要浏览器信任的实际操作，请手动完成那一步。

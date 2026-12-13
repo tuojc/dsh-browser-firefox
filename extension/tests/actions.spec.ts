@@ -400,6 +400,70 @@ describe('browser_scroll', () => {
   })
 })
 
+describe('browser_scroll_into_view', () => {
+  function rect(top: number): DOMRect {
+    return {
+      x: 10, y: top, left: 10, top, right: 210, bottom: top + 200,
+      width: 200, height: 200, toJSON: () => ({}),
+    } as DOMRect
+  }
+
+  it('scrolls an arbitrary target through its ancestors and reports viewport geometry', async () => {
+    document.body.innerHTML = '<div class="scrolling-container"><img id="target" alt="推导图"></div>'
+    const target = document.querySelector('#target') as HTMLElement
+    let current = rect(900)
+    vi.spyOn(target, 'getBoundingClientRect').mockImplementation(() => current)
+    const scroll = vi.fn(() => { current = rect(100) })
+    target.scrollIntoView = scroll
+
+    const result = await runAction('browser_scroll_into_view', { selector: '#target' }, context())
+    expect(scroll).toHaveBeenCalledWith({ block: 'center', inline: 'nearest', behavior: 'instant' })
+    expect(result.text).toContain('100%')
+    expect(result.text).toContain('#target')
+    expect(result.text).toContain('几何位置')
+  })
+
+  it('selects among duplicate matches by CSS ordinal and forwards block', async () => {
+    document.body.innerHTML = '<img class="target"><img class="target">'
+    const targets = [...document.querySelectorAll<HTMLElement>('.target')]
+    const spies = targets.map((target) => {
+      vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(rect(100))
+      const spy = vi.fn()
+      target.scrollIntoView = spy
+      return spy
+    })
+    await runAction('browser_scroll_into_view', { selector: '.target', index: 1, block: 'start' }, context())
+    expect(spies[0]).not.toHaveBeenCalled()
+    expect(spies[1]).toHaveBeenCalledWith({ block: 'start', inline: 'nearest', behavior: 'instant' })
+  })
+
+  it('reports missing matches and rejects invalid ordinals', async () => {
+    document.body.innerHTML = '<img class="target">'
+    const missing = await runAction('browser_scroll_into_view', { selector: '.target', index: 2 }, context())
+      .catch((cause: unknown) => cause)
+    expect((missing as ActionError).message).toContain('共匹配 1 个元素')
+    const invalid = await runAction('browser_scroll_into_view', { selector: '.target', index: -1 }, context())
+      .catch((cause: unknown) => cause)
+    expect((invalid as ActionError).code).toBe('bad-args')
+  })
+
+  it('does not claim a zero-sized target is visible', async () => {
+    document.body.innerHTML = '<img id="target">'
+    const target = document.querySelector('#target') as HTMLElement
+    const empty = rect(0)
+    Object.defineProperties(empty, {
+      width: { value: 0 }, height: { value: 0 }, right: { value: 10 }, bottom: { value: 0 },
+    })
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(empty)
+    const scroll = vi.fn()
+    target.scrollIntoView = scroll
+    const error = await runAction('browser_scroll_into_view', { selector: '#target' }, context())
+      .catch((cause: unknown) => cause)
+    expect((error as ActionError).message).toContain('没有布局尺寸')
+    expect(scroll).not.toHaveBeenCalled()
+  })
+})
+
 describe('browser_wait', () => {
   it('keeps the legacy stability behavior without a selector', async () => {
     const result = await runAction('browser_wait', {}, context())

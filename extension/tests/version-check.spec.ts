@@ -22,6 +22,13 @@ describe('versionMismatch', () => {
     expect(versionMismatch('0.4.6', '')).toBe(false)
   })
 
+  it('accepts mixed versions inside the supported peer range', () => {
+    expect(versionMismatch('0.5.8', '0.5.7')).toBe(false)
+    expect(versionMismatch('0.5.7', '0.5.8')).toBe(false)
+    expect(versionMismatch('0.5.8', '0.5.6')).toBe(true)
+    expect(versionMismatch('0.5.8', '0.6.0')).toBe(true)
+  })
+
   it('accepts a fourth segment, so one component can ship alone', () => {
     // 加第 4 段的目的：只改扩展时不必同时给插件发版。
     expect(versionMismatch('0.5.5.1', '0.5.5')).toBe(false)

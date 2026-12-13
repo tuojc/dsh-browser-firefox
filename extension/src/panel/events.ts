@@ -119,6 +119,7 @@ const TOOL_LABEL_KEYS: Record<string, MessageKey> = {
   browser_type: 'tool.browser_type',
   browser_press: 'tool.browser_press',
   browser_scroll: 'tool.browser_scroll',
+  browser_scroll_into_view: 'tool.browser_scroll_into_view',
   browser_navigate: 'tool.browser_navigate',
   browser_back: 'tool.browser_back',
   browser_forward: 'tool.browser_forward',

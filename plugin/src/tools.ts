@@ -126,6 +126,7 @@ export const BROWSER_TOOL_NAMES = [
   'browser_type',
   'browser_press',
   'browser_scroll',
+  'browser_scroll_into_view',
   'browser_navigate',
   'browser_back',
   'browser_forward',
@@ -165,7 +166,7 @@ export function registerBrowserTools(
     return normalizeTextResult(result, name, options.snapshotMaxChars, args)
   }
 
-  for (const tool of defineTools(call, options)) {
+  for (const tool of defineTools(call, options, bridge)) {
     disposers.set(tool.name, ctx.tools.register(tool))
   }
 
@@ -228,6 +229,8 @@ const PAGE_CONTENT_TOOLS = new Set([
   'browser_snapshot',
   'browser_get_text',
   'browser_evaluate',
+  'browser_scroll',
+  'browser_scroll_into_view',
   'browser_list_tabs',
   'browser_click',
   'browser_navigate',
@@ -263,7 +266,7 @@ function argsSchema(properties: Record<string, unknown>, required: string[] = []
 }
 
 /** The v1 tool set, model-perspective contracts only (no transport vocabulary). */
-function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[] {
+function defineTools(call: Call, options: BrowserToolsOptions, bridge: BridgeServer): ToolDefinition[] {
   const snapshot = (): ToolDefinition => ({
     name: 'browser_snapshot',
     description: '读取当前浏览器页面的结构化文本快照：标题、URL、正文摘要、带编号的可交互元素清单、表单字段。'
@@ -441,6 +444,37 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     },
   })
 
+  const scrollIntoView = (): ToolDefinition => ({
+    name: 'browser_scroll_into_view',
+    description: '把一个已经存在并有布局的元素滚入视口，适合图片、正文、徽章等本身不是滚动容器的目标。'
+      + 'selector 支持 host >>> .inner；index 是 CSS 匹配序号（默认 0）；block 默认 center，可选 start/end/nearest。'
+      + '浏览器会滚动必要的嵌套祖先。返回滚动后的几何位置，不代表图片已解码或目标无遮挡；请继续用截图验收。'
+      + '需要支持该能力的 Firefox 扩展，旧扩展只会缺少此功能，不影响其他工具。',
+    parameters: argsSchema({
+      selector: { type: 'string', description: '目标元素的 CSS 选择器，支持 >>> 穿透开放 shadow root。' },
+      index: { type: 'number', minimum: 0, description: '匹配序号，从 0 开始，默认 0；不是快照元素编号。' },
+      block: { type: 'string', enum: ['start', 'center', 'end', 'nearest'], description: '垂直对齐方式，默认 center。' },
+      frame: {
+        type: ['number', 'string'],
+        description: '目标 iframe：快照里的 frameId（默认 0=主帧）或 iframe URL 片段。',
+      },
+    }, ['selector']),
+    timeoutMs: options.toolTimeoutMs,
+    output: TEXT_OUTPUT,
+    execute: async (args, exec) => {
+      if (!bridge.clientSupportsScrollIntoView()) {
+        return { text: '当前没有已连接且支持“按元素滚入视口”的 Firefox 扩展。请连接扩展，或将扩展更新到 0.5.8 或具备该能力的后续版本；其他浏览器工具不受影响。' }
+      }
+      const a = args as { selector: string; index?: number; block?: 'start' | 'center' | 'end' | 'nearest'; frame?: number | string }
+      return call(exec, 'browser_scroll_into_view', {
+        selector: a.selector,
+        ...a.index !== undefined ? { index: a.index } : {},
+        ...a.block !== undefined ? { block: a.block } : {},
+        ...a.frame !== undefined ? { frame: a.frame } : {},
+      })
+    },
+  })
+
   const navigate = (): ToolDefinition => ({
     name: 'browser_navigate',
     description: '在指定任务组后台打开或复用 URL，设为工作页并返回快照。不覆盖当前页，保留登录状态。',
@@ -533,6 +567,7 @@ function defineTools(call: Call, options: BrowserToolsOptions): ToolDefinition[]
     type(),
     press(),
     scroll(),
+    scrollIntoView(),
     navigate(),
     simple('browser_back', '返回上一页。'),
     simple('browser_forward', '前进到下一页。'),

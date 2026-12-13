@@ -25,6 +25,7 @@ import WebSocket from 'ws'
 import WebServer from '@deepseek-ai/dsh-host-webserver'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRegistry from '@deepseek-ai/dsh-tools'
+import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import * as BridgeBrowser from '../src/index.ts'
 import { BRIDGE_PATH, type BridgeFrame } from '../src/protocol.ts'
 import { createFakeAlphaHost, type FakeStore } from './helpers/alpha-host.ts'
@@ -91,6 +92,10 @@ async function loadComposition(): Promise<{ ctx: Context; configPath: string; po
     config: { path: pathToFileURL(configPath).href },
   })
   await context.loader.await()
+  // DSH 0.3 selects a root registry explicitly; the bridge still contributes
+  // its tools through the shared registration spine.
+  const tools = context.get('tools') as ToolRegistry
+  tools.setRoot(new NativeToolRegistry())
   const web = context.get('webServer') as typeof WebServer.prototype
   return { ctx: context, configPath, port: web.port, store: host.store }
 }

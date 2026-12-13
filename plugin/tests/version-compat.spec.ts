@@ -15,6 +15,20 @@ describe('versionsCompatible', () => {
     expect(versionsCompatible('0.5.5.10', '0.5.5.3')).toBe(true)
   })
 
+  it('allows either side to update first inside the reviewed peer range', () => {
+    expect(versionsCompatible('0.5.7', '0.5.8')).toBe(true)
+    expect(versionsCompatible('0.5.8', '0.5.7')).toBe(true)
+    expect(versionsCompatible('0.5.9', '0.5.7')).toBe(true)
+    expect(versionsCompatible('0.5.7.1', '0.5.8')).toBe(true)
+  })
+
+  it('enforces the mixed-release range boundaries', () => {
+    expect(versionsCompatible('0.5.6', '0.5.8')).toBe(false)
+    expect(versionsCompatible('0.5.8', '0.5.6')).toBe(false)
+    expect(versionsCompatible('0.6.0', '0.5.8')).toBe(false)
+    expect(versionsCompatible('0.5.8', '0.6.0')).toBe(false)
+  })
+
   it('rejects a difference in any of the first three segments', () => {
     expect(versionsCompatible('0.5.5', '0.5.6')).toBe(false)
     expect(versionsCompatible('0.5.5', '0.6.5')).toBe(false)

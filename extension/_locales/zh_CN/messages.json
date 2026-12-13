@@ -342,6 +342,10 @@
     "message": "滚动页面",
     "description": "browser_scroll 的界面标签"
   },
+  "tool.browser_scroll_into_view": {
+    "message": "滚到目标元素",
+    "description": "browser_scroll_into_view 的界面标签"
+  },
   "tool.browser_navigate": {
     "message": "打开页面",
     "description": "browser_navigate 的界面标签"
@@ -554,9 +558,13 @@
     "message": "dsh 插件",
     "description": "版本行标签"
   },
+  "settings.versionCompatibility": {
+    "message": "本扩展支持的插件版本：$1。区间内不必同时更新；部分新功能可能要求更新插件。",
+    "description": "当前扩展的插件兼容区间"
+  },
   "settings.versionMismatch": {
-    "message": "两端版本不一致，请同时更新：插件经 npm / dsh plugin 更新，扩展在附加组件站更新或重新载入。",
-    "description": "版本不一致说明"
+    "message": "当前组合超出兼容区间，请更新不在区间内的一端；不要求两端同时更新。",
+    "description": "版本超出兼容区间说明"
   },
   "settings.updateAvailable": {
     "message": "新版本 $1 已在 Firefox 附加组件站上架。",
@@ -611,8 +619,8 @@
     "description": "关闭更新提示"
   },
   "banner.versionMismatch": {
-    "message": "组件版本不一致：插件 $1 / 扩展 $2。请同时更新两端（插件经 npm 或 dsh plugin 更新，扩展在附加组件站更新或重新载入）。",
-    "description": "版本不一致横幅"
+    "message": "组件超出兼容区间：插件 $1 / 扩展 $2。本扩展支持插件 $3，请更新不在区间内的一端。",
+    "description": "版本超出兼容区间横幅"
   },
   "banner.hostPermission": {
     "message": "需要授权「访问所有网站数据」才能读取页面内容。",

@@ -342,6 +342,10 @@
     "message": "Scroll the page",
     "description": "browser_scroll 的界面标签"
   },
+  "tool.browser_scroll_into_view": {
+    "message": "Scroll to an element",
+    "description": "browser_scroll_into_view 的界面标签"
+  },
   "tool.browser_navigate": {
     "message": "Open a page",
     "description": "browser_navigate 的界面标签"
@@ -554,9 +558,13 @@
     "message": "dsh plugin",
     "description": "版本行标签"
   },
+  "settings.versionCompatibility": {
+    "message": "Plugin versions supported by this extension: $1. Updates can be installed independently within this range; some newer features may require a plugin update.",
+    "description": "当前扩展的插件兼容区间"
+  },
   "settings.versionMismatch": {
-    "message": "The two ends differ in version; update both: the plugin through npm or dsh plugin, the extension from addons.mozilla.org or by reloading it.",
-    "description": "版本不一致说明"
+    "message": "This combination is outside the supported range. Update only the component outside the range; updating both is not required.",
+    "description": "版本超出兼容区间说明"
   },
   "settings.updateAvailable": {
     "message": "Version $1 is available on addons.mozilla.org.",
@@ -611,8 +619,8 @@
     "description": "关闭更新提示"
   },
   "banner.versionMismatch": {
-    "message": "Component versions differ: plugin $1 / extension $2. Update both (the plugin through npm or dsh plugin, the extension from addons.mozilla.org or by reloading it).",
-    "description": "版本不一致横幅"
+    "message": "Unsupported component combination: plugin $1 / extension $2. This extension supports plugin $3; update the component outside that range.",
+    "description": "版本超出兼容区间横幅"
   },
   "banner.hostPermission": {
     "message": "Access to all site data is required to read page content.",

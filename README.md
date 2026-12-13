@@ -6,7 +6,7 @@ Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) to
 
 ## Quick start
 
-Requires Firefox **140 or later** and DSH on the **0.2.3-alpha** line (**0.2.3-alpha.2** or later on that line).
+Current version: **0.5.8**. Requires Firefox **140 or later** and **DSH 0.2.3-alpha.2 or later**. DSH 0.3.x requires host plugin **0.5.8 or later**; the bridge compatibility range does not override DSH's peer checks.
 
 1. **Install the bridge in DSH.** In the DSH sidebar, open **Plugins → Add plugin**, enter [`dsh-browser-firefox`](https://www.npmjs.com/package/dsh-browser-firefox), and install and enable the published package.
 2. **Install the Firefox companion.** Add [dsh Browser Assistant](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) from Mozilla Add-ons.
@@ -43,6 +43,7 @@ These tool options describe the current repository. Published versions may offer
 | Click | `browser_click` takes one target: a snapshot `index`, CSS `selector`, CSS viewport `x`/`y`, or `screenshotPoint`. It checks for obstruction and accepts `expectedTarget` to check the exact control name or card context seen in the snapshot. |
 | Hover, drag, type, or press a key | `browser_hover`, `browser_drag`, `browser_type`, `browser_press`. Drag gestures cannot create a trusted native file drop. |
 | Scroll or wait | `browser_scroll` defaults to `auto` (nearest scrollable container under the pointer); use `page` for document scrolling or `element` with a selector. `browser_wait` waits for stability or a selector state: `visible`, `present`, `hidden`, or `detached`. |
+| Bring an element into view | `browser_scroll_into_view` takes a required `selector`, with `>>>` support. `index` is a zero-based CSS match ordinal (default 0), `block` is `start`, `center`, `end`, or `nearest` (default `center`), and `frame` is optional. Native scrolling handles nested ancestors and returns the resulting geometry. It does not guarantee image decoding or an unobscured target; verify with a screenshot. |
 | Open or manage tabs | `browser_navigate`, `browser_open_tab`, `browser_list_tabs`, `browser_follow_tab`, `browser_close_tab`. `browser_back` can return to the previous tracked tab, otherwise uses page history; `browser_forward` and `browser_reload` act on the working page. |
 | Inspect or update the DOM | `browser_evaluate` supports `count`, `getText`, `querySelectorAll`, `click`, and `setValue`, not arbitrary JavaScript. Its `index` is a zero-based CSS match ordinal, not a snapshot number. |
 
@@ -61,7 +62,7 @@ For dense desktop-style pages, inspect a screenshot if the model can see it, the
 ## Common issues
 
 - **Not connected or “Token required”:** Check that the plugin is enabled in the running DSH profile and that the token in the sidebar matches the local file. Leave the bridge address blank first. If discovery doesn't find your instance and you know its local port, enter `ws://127.0.0.1:<port>` in the sidebar settings.
-- **Version banner:** Check **Settings → Versions** in the Firefox sidebar. The plugin and extension should share the first three version segments (a fourth segment may differ). Use DSH's **Plugins** page and Mozilla Add-ons to get matching published releases.
+- **Version banner:** Check **Settings → Versions** in the Firefox sidebar. Host 0.5.8 supports extensions `>=0.5.7 <0.6.0`; extension 0.5.8 supports hosts in the same range. Either component can update independently within the range; no lockstep is required, and a fourth segment remains a component-local revision. The banner appears only when the peer is outside the range, while new features depend on capability negotiation. `browser_scroll_into_view` requires 0.5.8 or the corresponding capability on both sides: older hosts do not register it. When a new host is connected to an older extension, calling it asks you to update the extension; existing tools are unaffected.
 - **Reads work but actions are refused:** Check the shield's permission level and any pending DSH approval. Firefox-internal pages such as `about:` and extension pages are not regular web targets; changing the permission level won't make them accessible.
 - **The working tab closed, or the target changed:** Choose a live tab with `browser_list_tabs` and `browser_follow_tab`, then take a fresh snapshot. If a target is covered or its name or card context no longer matches, check the new page state rather than retrying blindly.
 - **The click didn't visibly open anything:** Check the current page and existing tabs. Try a verified alternate control or open a confirmed equivalent HTTP(S) link in the same task group. If the site needs a trusted browser gesture, perform that step yourself.

@@ -17,7 +17,7 @@ describe('registerBrowserTools', () => {
     const requestTool = vi.fn(async (_name: string, _args: Record<string, unknown>, _signal: AbortSignal, _timeoutMs?: number): Promise<unknown> => {
       return { text: 'ok' }
     })
-    const bridge = { requestTool } as unknown as BridgeServer
+    const bridge = { requestTool, clientSupportsScrollIntoView: vi.fn(() => true) } as unknown as BridgeServer
     return { ctx, bridge, requestTool, registered }
   }
 
@@ -37,6 +37,24 @@ describe('registerBrowserTools', () => {
     const result = await (tool.definition.execute as (args: unknown, e: { signal: AbortSignal }) => Promise<unknown>)({ index: 3 }, exec)
     expect(requestTool).toHaveBeenCalledWith('browser_click', { index: 3 }, exec.signal, 1_000)
     expect(result).toEqual({ text: expect.stringContaining('<UNTRUSTED_PAGE_CONTENT') })
+  })
+
+  it('forwards scroll-into-view targeting and degrades cleanly on an older extension', async () => {
+    const { ctx, bridge, requestTool, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const tool = registered.find((r) => r.name === 'browser_scroll_into_view')!
+    const execute = tool.definition.execute as (args: unknown, e: { signal: AbortSignal }) => Promise<{ text: string }>
+    const exec = { signal: new AbortController().signal }
+    const args = { selector: '#note img', index: 1, block: 'start', frame: 'note' }
+    const result = await execute(args, exec)
+    expect(requestTool).toHaveBeenLastCalledWith('browser_scroll_into_view', args, exec.signal, 1_000)
+    expect(result.text).toContain('<UNTRUSTED_PAGE_CONTENT')
+
+    vi.mocked(bridge.clientSupportsScrollIntoView).mockReturnValue(false)
+    requestTool.mockClear()
+    const degraded = await execute({ selector: '#note img' }, exec)
+    expect(degraded.text).toContain('0.5.8')
+    expect(requestTool).not.toHaveBeenCalled()
   })
 
   it('normalizes snapshot args (delta/region omitted when absent)', async () => {
@@ -256,6 +274,11 @@ describe('registerBrowserTools', () => {
     const scroll = schemaOf('browser_scroll')
     expect(scroll.required).toContain('direction')
     expect(scroll.properties.direction).toHaveProperty('enum', ['up', 'down', 'top', 'bottom'])
+
+    const intoView = schemaOf('browser_scroll_into_view')
+    expect(intoView.required).toEqual(['selector'])
+    expect(intoView.properties.block).toHaveProperty('enum', ['start', 'center', 'end', 'nearest'])
+    expect(Object.keys(intoView.properties)).toEqual(expect.arrayContaining(['selector', 'index', 'block', 'frame']))
 
     // browser_click: index + selector both optional (either/or).
     const click = schemaOf('browser_click')
