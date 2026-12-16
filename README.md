@@ -9,6 +9,12 @@ Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) to
 Current version: **0.5.8**. Requires Firefox **140 or later** and **DSH 0.2.3-alpha.2 or later**. DSH 0.3.x requires host plugin **0.5.8 or later**; the bridge compatibility range does not override DSH's peer checks.
 
 1. **Install the bridge in DSH.** In the DSH sidebar, open **Plugins → Add plugin**, enter [`dsh-browser-firefox`](https://www.npmjs.com/package/dsh-browser-firefox), and install and enable the published package.
+   Or from a terminal:
+
+   ```sh
+   dsh plugin --profile web add dsh-browser-firefox
+   ```
+
 2. **Install the Firefox companion.** Add [dsh Browser Assistant](https://addons.mozilla.org/en-GB/firefox/addon/dsh-browser-firefox/) from Mozilla Add-ons.
 3. **Connect the sidebar.** Open the extension sidebar and its **Settings** (gear icon). Copy the contents of `~/.dsh/ext-bridge-token` from the computer running DSH into the **Token** field, leave **Bridge address** blank for local discovery, and choose **Save and connect**. The sidebar should say **Connected**. Keep the token private; don't paste it into chat.
 
@@ -74,3 +80,7 @@ The extension uses a token-authenticated local bridge. Keep it on loopback: plai
 ## License
 
 MIT. This is a Firefox port of [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser), retaining Yuxiang Lin's original copyright. Firefox port modifications © 2026 tuojc. See [LICENSE](LICENSE).
+
+## DSH Plugin listing
+
+This project authorizes [DSH Plugin](https://dsh-plugin.org/) to list this repository and display its plugin information.

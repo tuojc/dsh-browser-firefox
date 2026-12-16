@@ -9,6 +9,12 @@
 当前版本为 **0.5.8**。需要 **Firefox 140 或更新版本**，以及 **DSH 0.2.3-alpha.2 或更新版本**。DSH 0.3.x 必须使用 **0.5.8 或更新版本的宿主插件**；双端兼容区间不能绕过 DSH 的 peer 依赖检查。
 
 1. **在 DSH 安装桥接插件。** 在 DSH 左侧栏打开**插件 → 添加插件**，输入 [`dsh-browser-firefox`](https://www.npmjs.com/package/dsh-browser-firefox)，安装并启用已发布的插件包。
+   也可以在终端运行：
+
+   ```sh
+   dsh plugin --profile web add dsh-browser-firefox
+   ```
+
 2. **安装 Firefox 配套扩展。** 从 Mozilla 附加组件站安装 [DSH 浏览器助手](https://addons.mozilla.org/zh-CN/firefox/addon/dsh-browser-firefox/)。
 3. **连接侧边栏。** 打开扩展侧边栏，点击齿轮进入**设置**。将运行 DSH 的电脑上 `~/.dsh/ext-bridge-token` 文件的内容粘贴到 **Token** 栏，**桥地址**留空以自动发现本机服务，点击**保存并连接**。连通后侧边栏会显示**已连接**。请妥善保管 Token，不要粘贴到聊天里。
 
@@ -74,3 +80,7 @@
 ## 许可
 
 MIT。本项目是 [Lum1104/dsh-browser](https://github.com/Lum1104/dsh-browser) 的 Firefox 移植版，保留 Yuxiang Lin 的原版权声明。Firefox 移植修改 © 2026 tuojc。见 [LICENSE](LICENSE)。
+
+## 收录声明
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
