@@ -28,6 +28,20 @@
 /** Attribute written on every inventoried element (observable numbering). */
 const ID_ATTRIBUTE = 'data-dsh-el'
 
+/** DOM contains() does not enter an open shadow root; snapshot scope does. */
+function regionContains(region: Element, element: Element): boolean {
+  let current: Element | null = element
+  for (let depth = 0; current !== null && depth < 32; depth++) {
+    if (current === region) return true
+    if (current.parentElement !== null) current = current.parentElement
+    else {
+      const root = current.getRootNode()
+      current = root instanceof ShadowRoot ? root.host : null
+    }
+  }
+  return false
+}
+
 /**
  * Stable element → id registry. One instance per content-script lifetime.
  */
@@ -37,6 +51,8 @@ export class ElementIds {
   /** Recycled ids, kept sorted ascending so the smallest is cheap to take. */
   private readonly free: number[] = []
   private nextId = 1
+  /** A local snapshot is not evidence about controls elsewhere on the page. */
+  private lastRegion: Element[] = []
 
   /**
    * Reconcile the registry against the current element set: return ids of
@@ -44,17 +60,23 @@ export class ElementIds {
    * @param elements - the current interactive inventory (document order).
    * @returns counts of added and removed elements, and the survivors.
    */
-  assign(elements: Element[]): { added: number; removed: number; kept: number } {
+  assign(elements: Element[], region?: Element): { added: number; removed: number; kept: number } {
     const seen = new Set(elements)
     let removed = 0
-    for (const [id, el] of this.elementById) {
-      if (!seen.has(el)) {
-        this.elementById.delete(id)
-        this.idByElement.delete(el)
-        this.release(id)
-        removed += 1
-      }
+    // No full-registry pass in the scoped hot path. Outside controls (even
+    // ones moved out of the old panel) are reconciled on the next full scan.
+    const previous = region === undefined ? this.elementById.values() : this.lastRegion
+    for (const el of previous) {
+      if (seen.has(el)) continue
+      if (region !== undefined && el.isConnected && !regionContains(region, el)) continue
+      const id = this.idByElement.get(el)
+      if (id === undefined) continue
+      this.elementById.delete(id)
+      this.idByElement.delete(el)
+      this.release(id)
+      removed += 1
     }
+    this.lastRegion = region === undefined ? [] : elements
     let added = 0
     for (const el of elements) {
       if (!this.idByElement.has(el)) {

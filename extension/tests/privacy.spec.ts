@@ -47,6 +47,13 @@ describe('isSensitiveField', () => {
     }
   })
 
+  it('resolves sensitive labels in the field’s own shadow tree, not the document', () => {
+    document.body.innerHTML = '<span id="name">普通标签</span><x-form></x-form>'
+    const shadow = document.querySelector('x-form')!.attachShadow({ mode: 'open' })
+    shadow.innerHTML = '<span id="name">支付密码</span><input aria-labelledby="name">'
+    expect(isSensitiveField(shadow.querySelector('input')!)).toBe(true)
+  })
+
   it('leaves ordinary fields alone', () => {
     const input = document.createElement('input')
     input.id = 'email'

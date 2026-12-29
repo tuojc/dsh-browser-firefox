@@ -124,6 +124,12 @@ export interface BridgeCaps {
   panelPresence?: boolean
   /** Client can scroll an arbitrary element into view (0.5.8+); absent on older extensions. */
   scrollIntoView?: boolean
+  /** Restricts snapshots to one region/frame and supports reading text from a single frame. */
+  scopedRead?: boolean
+  /** Click and type can verify a condition in the same document without replaying the action. */
+  actionWait?: boolean
+  /** A region screenshot is cropped before transmission and marked `region: true`. */
+  regionScreenshot?: boolean
 }
 
 /** Largest raw attachment the bridge accepts for verbatim DSH staging (20 MiB). */
@@ -421,6 +427,9 @@ function isCaps(value: unknown): value is BridgeCaps {
     && (caps.approvals === undefined || typeof caps.approvals === 'boolean')
     && (caps.panelPresence === undefined || typeof caps.panelPresence === 'boolean')
     && (caps.scrollIntoView === undefined || typeof caps.scrollIntoView === 'boolean')
+    && (caps.scopedRead === undefined || typeof caps.scopedRead === 'boolean')
+    && (caps.actionWait === undefined || typeof caps.actionWait === 'boolean')
+    && (caps.regionScreenshot === undefined || typeof caps.regionScreenshot === 'boolean')
 }
 
 /** Narrow one question item; unknown extra keys (e.g. host `intent`) pass through. */

@@ -658,6 +658,18 @@
     "message": "暂无会话",
     "description": "会话列表为空"
   },
+  "session.search": {
+    "message": "搜索会话标题",
+    "description": "搜索会话标题"
+  },
+  "session.clearSearch": {
+    "message": "清空搜索",
+    "description": "清空会话搜索"
+  },
+  "session.noMatches": {
+    "message": "没有匹配的会话",
+    "description": "会话标题无匹配"
+  },
   "empty.titleIdle": {
     "message": "从一个会话开始",
     "description": "空状态标题"
@@ -685,6 +697,10 @@
   "msg.jumpBottom": {
     "message": "回到底部",
     "description": "回到底部按钮"
+  },
+  "msg.newReply": {
+    "message": "有新回复",
+    "description": "向上阅读时有新回复"
   },
   "pending.remaining": {
     "message": "还有 $1 项待处理（处理完当前这项后依次显示）。",

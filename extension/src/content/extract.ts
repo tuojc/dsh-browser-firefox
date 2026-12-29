@@ -70,10 +70,9 @@ const MAX_SHADOW_DEPTH = 6
  * @param el - candidate element.
  * @returns true when the element renders.
  */
-export function isVisible(el: Element): boolean {
+export function isVisible(el: Element, rect = el.getBoundingClientRect()): boolean {
   if (!(el instanceof HTMLElement)) return false
   // display:none 元素的 rect 全零，先查 rect 可以省掉一次 getComputedStyle。
-  const rect = el.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0) return false
   const style = getComputedStyle(el)
   if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') return false
@@ -106,8 +105,7 @@ export function isA11yHidden(el: Element): boolean {
  * @param el - element.
  * @returns true when any part is within the viewport.
  */
-export function isInViewport(el: Element): boolean {
-  const rect = el.getBoundingClientRect()
+export function isInViewport(el: Element, rect = el.getBoundingClientRect()): boolean {
   return rect.bottom >= 0 && rect.top <= window.innerHeight && rect.right >= 0 && rect.left <= window.innerWidth
 }
 
@@ -123,8 +121,7 @@ function clean(text: string): string {
  * @returns the element's text.
  */
 function elementText(el: Element): string {
-  if (el instanceof HTMLElement && typeof el.innerText === 'string') return el.innerText
-  return el.textContent ?? ''
+  return (el instanceof HTMLElement ? el.innerText : undefined) ?? el.textContent ?? ''
 }
 
 /**
@@ -202,19 +199,25 @@ function descendantName(el: Element): string {
  * @param el - element.
  * @returns a ≤80-char name, or '' when the element has none.
  */
-export function accessibleName(el: Element): string {
+export function accessibleName(el: Element, boundary?: Element): string {
   const ariaLabel = el.getAttribute('aria-label')
   if (ariaLabel !== null && ariaLabel.trim() !== '') return truncate(clean(ariaLabel), MAX_ITEM_NAME_CHARS).text
 
   const labelledBy = el.getAttribute('aria-labelledby')
   if (labelledBy !== null) {
-    const ref = document.getElementById(labelledBy.split(/\s+/)[0] ?? '')
-    const refText = ref?.textContent
+    const tree = el.getRootNode()
+    const root = tree instanceof ShadowRoot ? tree : document
+    const ref = root.getElementById(labelledBy.split(/\s+/)[0] ?? '')
+    const refText = ref !== null && (boundary === undefined || boundary.getRootNode() !== tree || boundary.contains(ref))
+      ? ref.textContent ?? '' : ''
     if (refText !== undefined && refText.trim() !== '') return truncate(clean(refText), MAX_ITEM_NAME_CHARS).text
   }
 
   if (el instanceof HTMLInputElement && el.id !== '') {
-    const label = document.querySelector<HTMLLabelElement>(`label[for="${cssEscape(el.id)}"]`)
+    const tree = el.getRootNode()
+    const root = boundary !== undefined && boundary.getRootNode() === tree
+      ? boundary : tree instanceof ShadowRoot ? tree : document
+    const label = root.querySelector<HTMLLabelElement>(`label[for="${cssEscape(el.id)}"]`)
     const labelText = label?.textContent
     if (labelText !== undefined && labelText.trim() !== '') return truncate(clean(labelText), MAX_ITEM_NAME_CHARS).text
   }
@@ -226,7 +229,7 @@ export function accessibleName(el: Element): string {
   if (own !== '' && !isPlaceholderText(own)) return truncate(own, MAX_ITEM_NAME_CHARS).text
 
   // label 自身为空时，选项文本常在 label 后的兄弟元素（如 icourse163：空 label 包隐藏 input + 兄弟 span 文本）
-  if (el instanceof HTMLLabelElement) {
+  if (el instanceof HTMLLabelElement && el !== boundary) {
     const sibText = el.nextElementSibling?.textContent?.trim()
     if (sibText !== undefined && sibText !== '') return truncate(clean(sibText), MAX_ITEM_NAME_CHARS).text
   }
@@ -264,6 +267,9 @@ export function accessibleName(el: Element): string {
 export interface InteractiveScan {
   /** Addressable elements in document order. */
   elements: Element[]
+  /** Per-scan layout and label reads; never reused across snapshots. */
+  inViewport: Set<Element>
+  nameOf: (el: Element) => string
   /** Generic containers dropped because they had no usable name. */
   droppedUnnamed: number
   /** Generic containers dropped because they only held a block of text. */
@@ -280,24 +286,32 @@ export interface InteractiveScan {
 export function collectInteractiveWithStats(root: Document | Element): InteractiveScan {
   const seen = new Set<Element>()
   const elements: Element[] = []
+  const inViewport = new Set<Element>()
+  const names = new Map<Element, string>()
+  const nameOf = (el: Element): string => {
+    let name = names.get(el)
+    if (name === undefined) {
+      name = accessibleName(el, root instanceof Element ? root : undefined)
+      names.set(el, name)
+    }
+    return name
+  }
   let droppedUnnamed = 0
   let droppedContainers = 0
 
   const push = (el: Element): void => {
     if (seen.has(el)) return
     seen.add(el)
-    if (isA11yHidden(el) || !isVisible(el)) return
-    if (el instanceof HTMLElement && el.matches(':disabled')) {
-      // Disabled controls stay listed on purpose (the model should know a
-      // button exists but cannot be pressed), so this branch only documents
-      // the intent; nothing is dropped here.
-    }
+    if (isA11yHidden(el)) return
+    const rect = el.getBoundingClientRect()
+    if (!isVisible(el, rect)) return
+    if (isInViewport(el, rect)) inViewport.add(el)
     elements.push(el)
   }
 
   /** A generic container is worth listing only when it names itself. */
   const admitGeneric = (el: Element): boolean => {
-    const name = accessibleName(el)
+    const name = nameOf(el)
     if (name === '') {
       droppedUnnamed += 1
       return false
@@ -310,9 +324,15 @@ export function collectInteractiveWithStats(root: Document | Element): Interacti
     return true
   }
 
+  // A selector can target a control or shadow host itself, not just a container.
+  function* includingRoot(scope: Document | Element | ShadowRoot, selector: string): Iterable<Element> {
+    if (scope instanceof Element && scope.matches(selector)) yield scope
+    yield* scope.querySelectorAll(selector)
+  }
+
   const scan = (scope: Document | Element | ShadowRoot, depth: number): void => {
     // 1. 语义交互元素（a/button/input/role/onclick/tabindex/label 等）
-    for (const el of scope.querySelectorAll(INTERACTIVE_SELECTOR)) {
+    for (const el of includingRoot(scope, INTERACTIVE_SELECTOR)) {
       // 泛型标签即使带了 role/tabindex/onclick 也要过名字与体量这两关：
       // 飞牛桌面上同一个图标会以 `button` + 若干 `div` 的形式重复出现，
       // 无名的那些以前被渲染成 `div "div"`，纯属占预算。
@@ -325,7 +345,7 @@ export function collectInteractiveWithStats(root: Document | Element): Interacti
     // 2. cursor:pointer 启发式：捕获「事件委托」的可点击元素（div/span/li/p 等，
     //    元素本身无 onclick/tabindex/role，但 CSS 标了 pointer 表示可点击）。
     const candidates: HTMLElement[] = []
-    for (const el of scope.querySelectorAll(POINTER_SELECTOR)) {
+    for (const el of includingRoot(scope, POINTER_SELECTOR)) {
       if (seen.has(el)) continue
       if (!(el instanceof HTMLElement)) continue
       if (getComputedStyle(el).cursor !== 'pointer') continue
@@ -335,9 +355,10 @@ export function collectInteractiveWithStats(root: Document | Element): Interacti
     for (const el of candidates) {
       // 父子去重：只处理最外层 pointer 容器。
       let hasPointerAncestor = false
-      let parent = el.parentElement
-      while (parent !== null && parent !== scope) {
+      let parent = el === scope ? null : el.parentElement
+      while (parent !== null) {
         if (pointerSet.has(parent)) { hasPointerAncestor = true; break }
+        if (parent === scope) break
         parent = parent.parentElement
       }
       if (hasPointerAncestor) continue
@@ -352,7 +373,7 @@ export function collectInteractiveWithStats(root: Document | Element): Interacti
     }
     // 3. 开放 shadow root：Web Component 桌面面板的控件在边界之后。
     if (depth < MAX_SHADOW_DEPTH) {
-      for (const host of scope.querySelectorAll('*')) {
+      for (const host of includingRoot(scope, '*')) {
         const shadow = openShadowRoot(host)
         if (shadow !== null) scan(shadow, depth + 1)
       }
@@ -360,7 +381,7 @@ export function collectInteractiveWithStats(root: Document | Element): Interacti
   }
 
   scan(root, 0)
-  return { elements, droppedUnnamed, droppedContainers }
+  return { elements, droppedUnnamed, droppedContainers, inViewport, nameOf }
 }
 
 /**
@@ -415,15 +436,17 @@ export function mainText(doc: Document): string {
  */
 function shadowText(root: Document | Element): string {
   const parts: string[] = []
+  const visitHost = (host: Element, depth: number): void => {
+    const shadow = openShadowRoot(host)
+    if (shadow === null) return
+    const text = clean(shadow.textContent ?? '')
+    if (text !== '') parts.push(text)
+    walk(shadow, depth + 1)
+  }
   const walk = (scope: Document | Element | ShadowRoot, depth: number): void => {
     if (depth >= MAX_SHADOW_DEPTH) return
-    for (const host of scope.querySelectorAll('*')) {
-      const shadow = openShadowRoot(host)
-      if (shadow === null) continue
-      const text = clean(elementText(shadow as unknown as Element))
-      if (text !== '') parts.push(text)
-      walk(shadow, depth + 1)
-    }
+    if (scope instanceof Element) visitHost(scope, depth)
+    for (const host of scope.querySelectorAll('*')) visitHost(host, depth)
   }
   walk(root, 0)
   return parts.join(' ')

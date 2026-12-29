@@ -93,6 +93,7 @@ describe('BridgeClient hello version', () => {
     expect(hello.t).toBe('hello')
     expect(hello.version).toBe('0.4.6')
     expect(hello.caps?.scrollIntoView).toBe(true)
+    expect(hello.caps).toMatchObject({ scopedRead: true, actionWait: true, regionScreenshot: true })
 
     socket.dispatchEvent(new MessageEvent('message', {
       data: JSON.stringify({ t: 'hello.ok', caps: { snapshotMaxChars: 12000, maxInteractiveItems: 60 }, version: '0.4.5' }),

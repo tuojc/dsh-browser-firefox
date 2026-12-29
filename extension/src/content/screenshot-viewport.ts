@@ -1,3 +1,5 @@
+import { queryAllDeep } from './dom.ts'
+
 /** Geometry and document identity shared by capture and the final hit test. */
 export interface ScreenshotViewport {
   documentId: string
@@ -30,6 +32,58 @@ export function isSupportedScreenshotViewport(viewport: ScreenshotViewport): boo
   // Browser page zoom changes CSS viewport and pixelRatio. Pinch zoom can crop
   // the captured paint differently from the layout viewport; fail closed.
   return viewport.visualScale === 1 && viewport.visualOffsetX === 0 && viewport.visualOffsetY === 0
+}
+
+/** Unclipped CSS edges: a partly off-screen element moving must invalidate the capture too. */
+export interface RegionMeasurement {
+  viewport: ScreenshotViewport
+  elementId: number
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+// Do not write to the DOM or reuse a snapshot id: a replacement element can inherit that id.
+const regionIds = new WeakMap<Element, number>()
+let nextRegionId = 1
+
+export function readRegion(viewport: ScreenshotViewport, selector: string): RegionMeasurement {
+  if (!isSupportedScreenshotViewport(viewport)) throw new Error('当前视口缩放或偏移不支持区域截图。')
+  if (typeof selector !== 'string' || selector.split('>>>').some((part) => !part.trim())) {
+    throw new Error('区域截图需要完整的 CSS 选择器。')
+  }
+  let target: Element | undefined
+  try {
+    target = queryAllDeep(selector)[0]
+  } catch {
+    throw new Error('区域截图的 CSS 选择器无效。')
+  }
+  if (!target) throw new Error('未找到截图区域。请核对主帧中的选择器。')
+  const visible = target.checkVisibility?.({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })
+  if (visible === false) throw new Error('截图区域不可见。')
+  const { left, top, right, bottom } = target.getBoundingClientRect()
+  let elementId = regionIds.get(target)
+  if (elementId === undefined) {
+    elementId = nextRegionId++
+    regionIds.set(target, elementId)
+  }
+  const measurement = { viewport, elementId, left, top, right, bottom }
+  assertVisibleRegion(measurement)
+  return measurement
+}
+
+/** Check both local measurements and structured-clone responses from the captured page. */
+export function assertVisibleRegion(region: RegionMeasurement): void {
+  if (!region || !isScreenshotViewport(region.viewport) || !isSupportedScreenshotViewport(region.viewport)
+    || !Number.isSafeInteger(region.elementId) || region.elementId <= 0
+    || ![region.left, region.top, region.right, region.bottom].every(Number.isFinite)) {
+    throw new Error('无法可靠测量截图区域及视口。')
+  }
+  if (Math.min(region.viewport.width, region.right) <= Math.max(0, region.left)
+    || Math.min(region.viewport.height, region.bottom) <= Math.max(0, region.top)) {
+    throw new Error('截图区域无可见面积。请先用 browser_scroll_into_view 将目标滚入视口。')
+  }
 }
 
 export function screenshotCssPoint(viewport: ScreenshotViewport, x: unknown, y: unknown): { x: number; y: number } | undefined {

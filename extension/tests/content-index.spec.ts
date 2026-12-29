@@ -88,4 +88,27 @@ describe('content script registration', () => {
     expect(await send(message)).toMatchObject({ ok: false, error: { message: expect.stringContaining('重新截图') } })
     expect(clicks).toHaveLength(1)
   })
+
+  it('cancels an in-flight verified write without replaying it', async () => {
+    const addListener = vi.fn()
+    vi.stubGlobal('browser', { runtime: { onMessage: { addListener, removeListener: vi.fn() } } })
+    document.body.innerHTML = '<input>'
+    await import('../src/content/index.ts')
+    const listener = addListener.mock.calls[0][0] as (message: unknown, sender: unknown, respond: (response: unknown) => void) => void
+    const send = (message: unknown) => new Promise<{ ok: boolean; result?: { text: string }; error?: unknown }>((resolve) => {
+      listener(message, {}, (response: unknown) => resolve(response as { ok: boolean; result?: { text: string }; error?: unknown }))
+    })
+    await send({ type: 'DSH_ACTION', action: 'browser_snapshot', args: {} })
+    const index = Number(document.querySelector('input')!.getAttribute('data-dsh-el'))
+    const pending = send({
+      type: 'DSH_ACTION', id: 'write-1', action: 'browser_type', expiresAt: Date.now() + 10_000,
+      args: { index, text: 'once', waitFor: { selector: '#never', timeoutMs: 10_000 } },
+    })
+    expect(document.querySelector('input')!.value).toBe('once')
+    await send({ type: 'DSH_CANCEL', id: 'write-1' })
+    const result = await pending
+    expect(result.ok).toBe(true)
+    expect(result.result?.text).toContain('已派发但未验证')
+    expect(document.querySelector('input')!.value).toBe('once')
+  })
 })

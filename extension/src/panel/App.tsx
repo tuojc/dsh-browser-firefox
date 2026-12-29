@@ -30,6 +30,7 @@ import {
 import { MessageFiles } from './MessageFiles.tsx'
 import { MessageImages } from './MessageImages.tsx'
 import { ModelPicker } from './ModelPicker.tsx'
+import { SessionPicker } from './SessionPicker.tsx'
 import {
   currentSelection,
   fetchModelCatalog,
@@ -123,7 +124,7 @@ function SendIcon(): React.JSX.Element {
 function SwapIcon(): React.JSX.Element {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M6.5 5h8l-2.6-2.6M13.5 15h-8l2.6 2.6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M6.5 5h8l-2.6-2.6M13.5 15h-8l2.6 2.6" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -131,7 +132,7 @@ function SwapIcon(): React.JSX.Element {
 function DownIcon(): React.JSX.Element {
   return (
     <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M10 4.5v11M5.5 11.25 10 15.75 14.5 11.25" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M10 4.5v11M5.5 11.25 10 15.75 14.5 11.25" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -227,6 +228,7 @@ export function App(): React.JSX.Element {
   const [sessionPickerOpen, setSessionPickerOpen] = useState(false)
   const [hostPermission, setHostPermission] = useState<boolean | null>(null)
   const [showJump, setShowJump] = useState(false)
+  const [newReply, setNewReply] = useState(false)
   const [rows, setRows] = useState<Row[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -239,7 +241,7 @@ export function App(): React.JSX.Element {
   const sessionRef = useRef<string | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
-  const cardRef = useRef<HTMLElement | null>(null)
+  const switcherRef = useRef<HTMLButtonElement | null>(null)
   const stickToBottomRef = useRef(true)
   /** 当前会话的 session/follow 订阅关闭函数。 */
   const followCloseRef = useRef<(() => void) | null>(null)
@@ -381,16 +383,6 @@ export function App(): React.JSX.Element {
     api.updateSettings({ permissionLevel: level })
   }
 
-  // 权限是扩展侧设置；连接后同步给插件，由插件写入当前会话的系统提示。
-  // 失败不打断设置保存，下一次状态/设置变化或重连会重试。
-  const activePermissionLevel = settings?.permissionLevel
-  useEffect(() => {
-    if (state !== 'connected' || activePermissionLevel === undefined) return
-    void api.rpc('bridge/permissionChanged', { level: activePermissionLevel }).catch((error: unknown) => {
-      console.error('[dsh-browser] permission sync failed:', error)
-    })
-  }, [state, activePermissionLevel])
-
   /** AMO 上的新版本（有可更新时置位）。 */
   const [update, setUpdate] = useState<{ version: string; url: string } | null>(null)
 
@@ -419,6 +411,7 @@ export function App(): React.JSX.Element {
         followCloseRef.current?.()
         followCloseRef.current = null
         sessionRef.current = null
+        resetReadingPosition()
         setRows([])
         setWorking(false)
         setWorkspaceReady(false)
@@ -690,6 +683,7 @@ export function App(): React.JSX.Element {
         selectSession(current.sessionId)
       } else {
         sessionRef.current = null
+        resetReadingPosition()
         setRows([])
         setCurrentSessionId(null)
       }
@@ -725,7 +719,10 @@ export function App(): React.JSX.Element {
     const row = rowFromEvent(event)
     if (row !== null) {
       setRows((prev) => appendLiveRow(prev, row.kind, row.text, nextSeq(), row.images, row.files))
-      if (row.kind === 'assistant') setWorking(false)
+      if (row.kind === 'assistant') {
+        setWorking(false)
+        if (!stickToBottomRef.current) setNewReply(true)
+      }
       return
     }
     if (event.type === 'tool/call') {
@@ -783,6 +780,7 @@ export function App(): React.JSX.Element {
 
   /** 切换当前会话并打开其 follow 流（snapshot 即历史）。 */
   function selectSession(id: string): void {
+    if (sessionRef.current !== id) resetReadingPosition()
     sessionRef.current = id
     setCurrentSessionId(id)
     void persistSessionId(id)
@@ -798,6 +796,7 @@ export function App(): React.JSX.Element {
   async function createSession(): Promise<void> {
     try {
       const created = await api.rpc<{ sessionId: string }>('session/create', { request: {} })
+      resetReadingPosition()
       sessionRef.current = created.sessionId
       setCurrentSessionId(created.sessionId)
       setRows([])
@@ -869,29 +868,42 @@ export function App(): React.JSX.Element {
     const atBottom = isAtBottom(el.scrollTop, el.scrollHeight, el.clientHeight)
     stickToBottomRef.current = atBottom
     setShowJump(!atBottom)
+    if (atBottom) setNewReply(false)
   }
 
   function jumpToBottom(): void {
     const el = scrollRef.current
     if (el === null) return
     el.scrollTo({ top: el.scrollHeight, behavior: 'instant' })
-    stickToBottomRef.current = true
-    setShowJump(false)
+    resetReadingPosition()
   }
 
-  // 会话下拉：点击卡片外或按 Escape 关闭。
+  function resetReadingPosition(): void {
+    stickToBottomRef.current = true
+    setShowJump(false)
+    setNewReply(false)
+  }
+
+  function dismissPicker(): void {
+    setSessionPickerOpen(false)
+    switcherRef.current?.focus()
+  }
+
+  // Close on pointer or keyboard focus outside, without moving focus back from the user's new target.
   useEffect(() => {
     if (!sessionPickerOpen) return
-    const onPointerDown = (e: PointerEvent): void => {
-      if (cardRef.current !== null && !cardRef.current.contains(e.target as Node)) setSessionPickerOpen(false)
+    const onOutside = (e: Event): void => {
+      if (e.target instanceof Element && e.target.closest('.session-picker, .context-switcher') === null) setSessionPickerOpen(false)
     }
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setSessionPickerOpen(false)
+      if (!e.isComposing && e.key === 'Escape') dismissPicker()
     }
-    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('pointerdown', onOutside)
+    document.addEventListener('focusin', onOutside)
     document.addEventListener('keydown', onKey)
     return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('pointerdown', onOutside)
+      document.removeEventListener('focusin', onOutside)
       document.removeEventListener('keydown', onKey)
     }
   }, [sessionPickerOpen])
@@ -1155,7 +1167,7 @@ export function App(): React.JSX.Element {
           <button className="secondary" onClick={() => { void grantHostPermission() }}>{t('banner.grant')}</button>
         </div>
       )}
-      <section className="context-card" aria-label={t('session.cardAria')} ref={cardRef}>
+      <section className="context-card" aria-label={t('session.cardAria')}>
         <span className="context-icon"><PageIcon /></span>
         <span className="context-copy">
           <small>{t('session.current')}</small>
@@ -1170,27 +1182,18 @@ export function App(): React.JSX.Element {
           onSelect={(selection) => { void applyModelSelection(selection) }}
           onRetry={() => { void loadModelCatalog() }}
         />
-        <button className="context-switcher" onClick={() => setSessionPickerOpen((v) => !v)}
-          aria-haspopup="listbox" aria-expanded={sessionPickerOpen} aria-label={t('session.switch')} title={t('session.switch')}>
+        <button ref={switcherRef} className="context-switcher" onClick={() => setSessionPickerOpen((v) => !v)}
+          aria-haspopup="dialog" aria-expanded={sessionPickerOpen} aria-label={t('session.switch')} title={t('session.switch')}>
           <SwapIcon />
         </button>
         {sessionPickerOpen && (
-          <div className="session-picker" role="listbox" aria-label={t('session.list')}>
-            <button className="session-picker-new" onClick={() => { void createSession() }}>
-              {t('session.new')}
-            </button>
-            {sessions.map((s) => (
-              <button key={s.sessionId} role="option" aria-selected={s.sessionId === currentSessionId}
-                className={s.sessionId === currentSessionId ? 'active' : ''}
-                onClick={() => { setSessionPickerOpen(false); void selectSession(s.sessionId) }}>
-                {s.title}
-              </button>
-            ))}
-            {sessions.length === 0 && <span className="session-picker-empty">{t('session.empty')}</span>}
-          </div>
+          <SessionPicker sessions={sessions} currentId={currentSessionId}
+            onCreate={() => { dismissPicker(); void createSession() }}
+            onSelect={(id) => { dismissPicker(); if (id !== currentSessionId) selectSession(id) }} />
         )}
       </section>
-      <div className="messages" ref={scrollRef} onScroll={onMessagesScroll}>
+      <div className="messages-pane">
+        <div className="messages" ref={scrollRef} onScroll={onMessagesScroll}>
         <div className="messages-body" ref={bodyRef}>
         {rows.length === 0 && !working && (
           <div className="empty">
@@ -1233,8 +1236,12 @@ export function App(): React.JSX.Element {
           </div>
         )}
         </div>
+        </div>
         {showJump && (
-          <button className="jump-bottom" onClick={jumpToBottom} aria-label={t('msg.jumpBottom')} title={t('msg.jumpBottom')}><DownIcon /></button>
+          <button className={`jump-bottom${newReply ? ' has-reply' : ''}`} onClick={jumpToBottom}
+            aria-label={newReply ? `${t('msg.newReply')} · ${t('msg.jumpBottom')}` : t('msg.jumpBottom')} title={t('msg.jumpBottom')}>
+            <span role="status">{newReply ? t('msg.newReply') : null}</span><DownIcon />
+          </button>
         )}
       </div>
       {sameSessionPendingCount > 1 && (

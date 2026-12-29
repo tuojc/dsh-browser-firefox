@@ -339,6 +339,53 @@ describe('BridgeServer', () => {
     ws.close()
   })
 
+  it('gates new arguments by the capabilities of the actual connected extension', async () => {
+    const h = await startBridge()
+    harnesses.push(h)
+    const { ws, frames } = await connect(h.url)
+    await hello(ws, frames)
+    const requests: [string, Record<string, unknown>][] = [
+      ['browser_snapshot', { region: '#pane' }],
+      ['browser_get_text', { frame: 'tasks' }],
+      ['browser_click', { index: 1, waitFor: { selector: '#done' } }],
+      ['browser_screenshot', { region: '#chart' }],
+    ]
+    for (const [name, args] of requests) {
+      expect(() => h.bridge.requestTool(name, args, new AbortController().signal)).toThrowError(/不支持/)
+    }
+    const plain = h.bridge.requestTool('browser_snapshot', {}, new AbortController().signal)
+    await waitFor(() => frames.some((f) => f.t === 'tool.call'))
+    const call = frames.find((f) => f.t === 'tool.call') as Extract<BridgeFrame, { t: 'tool.call' }>
+    send(ws, { t: 'tool.result', id: call.id, ok: true, result: { text: 'ok' } })
+    await plain
+    ws.close()
+  })
+
+  it('accepts each advertised feature and uses replacement capabilities, not a cached global flag', async () => {
+    const h = await startBridge()
+    harnesses.push(h)
+    const first = await connect(h.url)
+    send(first.ws, { t: 'hello', token: TOKEN, caps: { ...CAPS, scopedRead: true, actionWait: true, regionScreenshot: true } })
+    await waitFor(() => first.frames.some((f) => f.t === 'hello.ok'))
+    const requests: [string, Record<string, unknown>][] = [
+      ['browser_snapshot', { region: '#pane', frame: 0 }],
+      ['browser_click', { index: 1, waitFor: { selector: '#done' } }],
+      ['browser_screenshot', { region: '#chart' }],
+    ]
+    for (const [index, [name, args]] of requests.entries()) {
+      const pending = h.bridge.requestTool(name, args, new AbortController().signal)
+      await waitFor(() => first.frames.filter((f) => f.t === 'tool.call').length === index + 1)
+      const call = [...first.frames].reverse().find((f) => f.t === 'tool.call') as Extract<BridgeFrame, { t: 'tool.call' }>
+      send(first.ws, { t: 'tool.result', id: call.id, ok: true, result: { text: 'ok' } })
+      await pending
+    }
+    const second = await connect(h.url)
+    await hello(second.ws, second.frames)
+    expect(() => h.bridge.requestTool('browser_snapshot', { region: '#pane' }, new AbortController().signal)).toThrowError(/不支持/)
+    first.ws.close()
+    second.ws.close()
+  })
+
   it('sends expiresAt on tool.call and withdraws the call with tool.cancel on timeout', async () => {
     const h = await startBridge({ toolTimeoutMs: 80 })
     harnesses.push(h)

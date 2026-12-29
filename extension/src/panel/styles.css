@@ -380,32 +380,35 @@ textarea:focus-visible {
   flex-direction: column;
   gap: 2px;
   max-height: min(56vh, 280px);
-  overflow-y: auto;
   padding: 4px;
   border: 1px solid #222d43;
   border-radius: 12px;
   background: #141c2e;
   box-shadow: 0 12px 28px rgba(10, 16, 30, 0.45);
+}
+
+.session-options {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
 }
 
-.session-picker::-webkit-scrollbar {
+.session-options::-webkit-scrollbar {
   width: 6px;
 }
 
-.session-picker::-webkit-scrollbar-thumb {
+.session-options::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.28);
   border-radius: 3px;
 }
 
-.session-picker::-webkit-scrollbar-track {
+.session-options::-webkit-scrollbar-track {
   background: transparent;
 }
 
 .session-picker button {
-  display: flex;
-  align-items: center;
+  display: block;
   min-height: 32px;
   width: 100%;
   padding: 6px 10px;
@@ -425,9 +428,52 @@ textarea:focus-visible {
   background: rgba(255, 255, 255, 0.06);
 }
 
-.session-picker button.active {
+.session-picker button[aria-selected="true"] {
   background: rgba(96, 120, 255, 0.16);
   color: #ffffff;
+}
+
+.session-picker button:focus-visible,
+.session-picker:has(input:focus) button.highlight {
+  outline: 1px solid #aebaff;
+  outline-offset: -2px;
+}
+
+.session-search {
+  display: flex;
+  align-items: center;
+  margin: 4px;
+  padding: 0 4px 0 9px;
+  border: 1px solid #485572;
+  border-radius: 8px;
+  background: var(--navy);
+}
+
+.session-search:focus-within {
+  border-color: #aebaff;
+}
+
+.session-search input {
+  min-width: 0;
+  flex: 1;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.session-search input::placeholder {
+  color: #acb6ce;
+}
+
+.session-search .session-clear {
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+  font-size: 16px;
+  text-align: center;
 }
 
 .session-picker .session-picker-new {
@@ -437,15 +483,20 @@ textarea:focus-visible {
 
 .session-picker-empty {
   padding: 10px;
-  color: #738097;
+  color: #acb6ce;
   font-size: 11px;
   text-align: center;
 }
 
-.messages {
+.messages-pane {
   position: relative;
   min-height: 0;
   flex: 1;
+}
+
+.messages {
+  position: relative;
+  height: 100%;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 24px 16px 28px;
@@ -464,10 +515,11 @@ textarea:focus-visible {
   right: 14px;
   bottom: 12px;
   z-index: 5;
-  display: grid;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 34px;
   height: 34px;
-  place-items: center;
   border: 1px solid #d7dfff;
   border-radius: 50%;
   background: #ffffff;
@@ -475,6 +527,16 @@ textarea:focus-visible {
   box-shadow: 0 6px 16px rgba(23, 32, 51, 0.16);
   cursor: pointer;
   transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.jump-bottom.has-reply {
+  width: auto;
+  gap: 5px;
+  padding: 0 10px 0 13px;
+  border-radius: 20px;
+  color: var(--blue-ink);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .jump-bottom:hover {

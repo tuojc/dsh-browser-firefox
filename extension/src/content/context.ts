@@ -117,7 +117,8 @@ function titleOf(container: Element, asked: Element): string | undefined {
  * @param el - the interactive element.
  * @returns a label such as `卡片"轻阅读"`, or undefined when it has no owner.
  */
-export function contextOf(el: Element): string | undefined {
+export function contextOf(el: Element, boundary?: Element): string | undefined {
+  if (el === boundary) return undefined
   let current: Element | null = el.parentElement
   let walked = 0
   while (current !== null && walked < MAX_ANCESTOR_WALK) {
@@ -126,6 +127,7 @@ export function contextOf(el: Element): string | undefined {
       const title = titleOf(current, el)
       return title === undefined ? undefined : `卡片"${title}"`
     }
+    if (current === boundary) break
     current = current.parentElement
     walked += 1
   }

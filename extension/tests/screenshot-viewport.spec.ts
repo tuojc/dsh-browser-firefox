@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest'
-import { isScreenshotViewport, sameScreenshotViewport, screenshotCssPoint, type ScreenshotViewport } from '../src/content/screenshot-viewport.ts'
+import { isScreenshotViewport, readRegion, sameScreenshotViewport, screenshotCssPoint, type ScreenshotViewport } from '../src/content/screenshot-viewport.ts'
 
 const atZoom = (width: number, height: number, pixelRatio: number): ScreenshotViewport => ({
   documentId: 'doc', revision: 0, width, height, scrollX: 0, scrollY: 0, pixelRatio,
@@ -30,5 +30,47 @@ describe('screenshot viewport geometry', () => {
       expect(sameScreenshotViewport(viewport, { ...viewport, ...update })).toBe(false)
     }
     expect(sameScreenshotViewport(viewport, { ...viewport })).toBe(true)
+  })
+})
+
+describe('screenshot target measurement', () => {
+  const viewport = atZoom(1200, 800, 1)
+
+  it('selects the first match through open shadow roots and identifies replacement nodes without DOM attributes', () => {
+    document.body.innerHTML = '<div id="panel"></div>'
+    const shadow = document.querySelector('#panel')!.attachShadow({ mode: 'open' })
+    shadow.innerHTML = '<canvas></canvas><canvas></canvas>'
+    const target = shadow.querySelector('canvas')!
+    const read = () => readRegion(viewport, '#panel >>> canvas')
+    const before = read()
+    expect(read()).toEqual(before)
+    expect(target.attributes).toHaveLength(0)
+    target.remove()
+    const after = read()
+    expect(after.elementId).not.toBe(before.elementId)
+    expect({ ...after, elementId: before.elementId }).toEqual(before)
+  })
+
+  it('does not substitute the full page for a missing, invisible or invalid target', () => {
+    document.body.innerHTML = '<main></main>'
+    for (const selector of [' ', 'main >>>', 'main[', '#absent']) {
+      expect(() => readRegion(viewport, selector)).toThrow()
+    }
+    const target = document.querySelector('main')!
+    Object.defineProperty(target, 'checkVisibility', { value: () => false })
+    expect(() => readRegion(viewport, 'main')).toThrow(/不可见/)
+  })
+
+  it('rejects an offscreen or zero-area target and leaves partially clipped coordinates unchanged', () => {
+    document.body.innerHTML = '<main></main>'
+    const target = document.querySelector('main')!
+    let left = 1200
+    Object.defineProperty(target, 'getBoundingClientRect', { value: () => ({ left, top: 0, right: left + 100, bottom: 50 }) })
+    expect(() => readRegion(viewport, 'main')).toThrow(/滚入视口/)
+    left = -100
+    expect(() => readRegion(viewport, 'main')).toThrow(/无可见面积/)
+    left = -35
+    expect(readRegion(viewport, 'main')).toMatchObject({ left: -35, right: 65 })
+    expect(() => readRegion({ ...viewport, visualOffsetX: 10 }, 'main')).toThrow(/缩放/)
   })
 })

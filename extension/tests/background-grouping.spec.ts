@@ -5,14 +5,22 @@ import type { BridgeSinks } from '../src/background/bridge.ts'
 
 const bridge = vi.hoisted(() => ({ sinks: undefined as BridgeSinks | undefined, send: vi.fn<(frame: ClientFrame) => boolean>(() => true) }))
 const tools = vi.hoisted(() => ({
+  crop: vi.fn(async (_tab: number, measure: () => Promise<unknown>, valid: () => boolean) => {
+    if (!valid()) throw new Error('stale')
+    await measure()
+    return { region: true, data: 'cropped', mediaType: 'image/png' }
+  }),
   dispatch: vi.fn(async (..._args: unknown[]) => ({ ok: true, result: {} as Record<string, unknown> })),
   boundClick: vi.fn(async (..._args: unknown[]) => ({ ok: true, result: { text: 'dispatched' } })),
 }))
+vi.mock('../src/background/region-capture.ts', () => ({ captureRegion: tools.crop }))
 vi.mock('../src/background/bridge.ts', () => ({
   BridgeClient: class {
     state = 'connected'
+    get connected() { return true }
     constructor(readonly sinks: BridgeSinks) { bridge.sinks = sinks }
     start() {}
+    notifyPanelPresence() {}
     send = bridge.send
   },
 }))
@@ -68,7 +76,10 @@ function browserMock() {
     },
     tabGroups: { update: vi.fn(async () => {}), onRemoved: hook<{ id: number }>() },
     webNavigation: { onCreatedNavigationTarget: hook<{ tabId: number; sourceTabId: number }>() },
-    storage: { local: { get: async () => ({ dshSettings: { bridgeUrl: 'ws://example.test', permissionLevel: 'readwrite' } }) } },
+    storage: { local: {
+      get: async () => ({ dshSettings: { bridgeUrl: 'ws://example.test', permissionLevel: 'readwrite' } }),
+      set: vi.fn(async () => {}),
+    } },
     runtime: { getManifest: () => ({ version: '0.0.0' }), onConnect: hook<unknown>() },
     alarms: { create: () => {}, onAlarm: hook<unknown>() },
     action: { onClicked: hook<unknown>() },
@@ -186,6 +197,33 @@ describe('background group and tab routing', () => {
     expect((await browser.tabs.get(1)).groupId).toBe(101)
   })
 
+  it('refuses waitFor before creating a child tab, including conflicting popup options', async () => {
+    await call('A', 'browser_open_tab', { url: example, group: 'A' })
+    const args = { index: 1, waitFor: { selector: '#done' } }
+    expect((await call('A', 'browser_click', { ...args, expectNewTab: true })).error?.code).toBe('bad-args')
+    expect(tools.dispatch).not.toHaveBeenCalled()
+    tools.dispatch.mockResolvedValueOnce({ ok: true, result: { href: 'https://example.org' } })
+    expect((await call('A', 'browser_click', args)).error?.code).toBe('bad-args')
+    expect(tools.dispatch).toHaveBeenCalledOnce()
+    expect(browser.tabs.create).toHaveBeenCalledOnce()
+  })
+
+  it('only returns a crop, invalidates older points and fails closed on missing geometry', async () => {
+    await call('A', 'browser_open_tab', { url: example, group: 'A' })
+    const viewport = { documentId: 'doc', revision: 0, width: 800, height: 600,
+      scrollX: 0, scrollY: 0, pixelRatio: 1, visualScale: 1, visualOffsetX: 0, visualOffsetY: 0 }
+    tools.dispatch.mockResolvedValue({ ok: true, result: { viewport } })
+    const point = (await call('A', 'browser_screenshot')).result!.point!
+    expect(point).toBeDefined()
+    tools.dispatch.mockResolvedValueOnce({ ok: true, result: { measurement: { viewport } } })
+    const cropped = await call('A', 'browser_screenshot', { region: '#chart' })
+    expect(cropped.result).toEqual({ region: true, data: 'cropped', mediaType: 'image/png' })
+    expect(tools.dispatch).toHaveBeenLastCalledWith(expect.objectContaining({ args: { region: '#chart' } }), undefined, 1, 0, 'DSH_REGION')
+    expect((await call('A', 'browser_click', { screenshotPoint: { screenshotId: point.screenshotId, x: 0, y: 0 } })).ok).toBe(false)
+    expect((await call('A', 'browser_screenshot', { region: '#missing' })).ok).toBe(false)
+    expect(browser.tabs.captureTab).toHaveBeenCalledOnce()
+  })
+
   it('reports a created but ungrouped tab when Firefox refuses grouping', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
@@ -247,5 +285,28 @@ describe('background group and tab routing', () => {
     expect(result.result).toMatchObject({ newTab: { status: 'none' } })
     expect(result.result?.text).toContain('其他入口或已知地址')
     expect((await call('A', 'browser_list_tabs')).result?.text).toContain('[1] *')
+  })
+
+  it('forwards permission settings immediately and re-synchronizes them after authentication', async () => {
+    const port = {
+      name: 'dsh-panel', postMessage: vi.fn(),
+      onMessage: hook<unknown>(), onDisconnect: hook<unknown>(),
+    }
+    browser.runtime.onConnect.emit(port)
+    port.onMessage.emit({ type: 'settings', settings: { permissionLevel: 'read' } })
+    const sent = bridge.send.mock.calls.map(([frame]) => frame).filter((frame) => frame.t === 'rpc'
+      && frame.method === 'bridge/permissionChanged' && frame.args.level === 'read')
+    expect(sent).toHaveLength(1)
+    const first = sent[0] as Extract<ClientFrame, { t: 'rpc' }>
+    bridge.sinks!.onFrame({ t: 'rpc.result', id: first.id, ok: true, value: { accepted: true } })
+
+    // Reconnect and authentication recovery must not depend on a mounted panel.
+    bridge.sinks!.onHelloOk({ snapshotMaxChars: 12_000, maxInteractiveItems: 60 }, '0.5.9')
+    const all = bridge.send.mock.calls.map(([frame]) => frame).filter((frame) => frame.t === 'rpc'
+      && frame.method === 'bridge/permissionChanged' && frame.args.level === 'read')
+    expect(all).toHaveLength(2)
+    const second = all[1] as Extract<ClientFrame, { t: 'rpc' }>
+    bridge.sinks!.onFrame({ t: 'rpc.result', id: second.id, ok: true, value: { accepted: false } })
+    expect(browser.storage.local.set).toHaveBeenCalledWith({ dshSettings: expect.objectContaining({ permissionLevel: 'read' }) })
   })
 })

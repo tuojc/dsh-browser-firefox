@@ -29,31 +29,17 @@ import {
   scrollableAncestor,
 } from './dom.ts'
 import { contextOf } from './context.ts'
-import { accessibleName, isVisible, pageText, truncate } from './extract.ts'
+import { accessibleName, pageText, truncate } from './extract.ts'
 import type { ElementIds } from './ids.ts'
 import type { SnapshotBudget } from './snapshot.ts'
-import { buildSnapshot, renderSnapshot } from './snapshot.ts'
+import { autoDelta, resetDeltaState, snapshotAction } from './snapshot-state.ts'
+import { ActionError, ensureCanDispatch, settle, sleep, verificationOf, verifyAction, waitAction, type WaitContext } from './wait.ts'
+export { resetDeltaState }
+export { ActionError } from './wait.ts'
 
 /** A settled action result. */
 export interface ActionResult {
   text: string
-}
-
-/** Cooperative settle wait: readyState complete plus a short quiet window. */
-async function settle(timeoutMs = 5_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (document.readyState === 'complete') {
-      await sleep(250)
-      return true
-    }
-    await sleep(100)
-  }
-  return false
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => { setTimeout(resolve, ms) })
 }
 
 function elementOrThrow(ids: ElementIds, index: number): Element {
@@ -71,17 +57,6 @@ function elementOrThrow(ids: ElementIds, index: number): Element {
     )
   }
   return el
-}
-
-/** Error carrying a stable wire code. */
-export class ActionError extends Error {
-  constructor(
-    readonly code: 'action-failed' | 'bad-args' | 'occluded',
-    message: string,
-  ) {
-    super(message)
-    this.name = 'ActionError'
-  }
 }
 
 /** Text of an element's own label, for status lines. */
@@ -105,13 +80,14 @@ function setNativeValue(input: HTMLInputElement | HTMLTextAreaElement, value: st
 }
 
 /** Action implementations; each returns a text result. */
-export interface ActionContext {
+export interface ActionContext extends WaitContext {
   ids: ElementIds
   budget: SnapshotBudget
 }
 
 /** Run one named action with its args. */
 export async function runAction(action: string, args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
+  ensureCanDispatch(ctx)
   switch (action) {
     case 'browser_snapshot':
       return snapshotAction(args, ctx)
@@ -142,7 +118,7 @@ export async function runAction(action: string, args: Record<string, unknown>, c
     case 'browser_get_text':
       return getTextAction(args)
     case 'browser_wait':
-      return waitAction(args)
+      return waitAction(args, ctx)
     case 'browser_evaluate':
       return evaluateAction(args, ctx)
     default:
@@ -150,79 +126,8 @@ export async function runAction(action: string, args: Record<string, unknown>, c
   }
 }
 
-/** 单次快照的预算覆盖（iframe 聚合时 background 给每个 frame 分配子预算）。 */
-function budgetOverride(args: Record<string, unknown>): SnapshotBudget | undefined {
-  const raw = args.budget
-  if (typeof raw !== 'object' || raw === null) return undefined
-  const b = raw as Record<string, unknown>
-  const positive = (v: unknown): number | undefined => typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : undefined
-  const maxItems = positive(b.maxItems)
-  const maxForms = positive(b.maxForms)
-  const maxChars = positive(b.maxChars)
-  if (maxItems === undefined || maxForms === undefined || maxChars === undefined) return undefined
-  return { maxItems, maxForms, maxChars }
-}
-
-function snapshotAction(args: Record<string, unknown>, ctx: ActionContext): ActionResult {
-  const delta = args.delta === true
-  const region = typeof args.region === 'string' && args.region !== '' ? args.region : undefined
-  const budget = budgetOverride(args) ?? ctx.budget
-  // 基线在每次快照后都更新：delta 调用才能相对上一次（无论是否 delta）比较。
-  // 预算也随基线记住：autoDelta 必须用同一预算，否则 capped 清单不一致误报 removed。
-  const view = buildSnapshot(ctx.ids, { delta, region, budget }, lastSnapshot)
-  lastSnapshot = view
-  lastSnapshotBudget = budget
-  return { text: renderSnapshot(view, delta) }
-}
-
-/** Module-level last snapshot state for delta mode (content-script lifetime). */
-let lastSnapshot: ReturnType<typeof buildSnapshot> | null = null
-/** 基线快照使用的预算（autoDelta 与之保持一致）。 */
-let lastSnapshotBudget: SnapshotBudget | null = null
-
-/** 自动 delta 渲染预算：delta 只列变化项，正文极小；封顶只是兜底。 */
-const AUTO_DELTA_MAX_CHARS = 2_000
-
-/** 只有正文变化时附带的正文摘录长度。 */
-const AUTO_DELTA_EXCERPT_CHARS = 300
-
 /** 悬停保持时长：足以让 tooltip / 下拉菜单渲染出来。 */
 const HOVER_HOLD_MS = 150
-
-/**
- * 动作后自动附 DOM delta：模型不必再花一轮 browser_snapshot 确认结果。
- * 无基线（本 tab 还没拍过快照）或无可见变化时不附加；快照失败不影响动作结果。
- */
-function autoDelta(ctx: ActionContext): string {
-  if (lastSnapshot === null) return ''
-  try {
-    const budget = lastSnapshotBudget ?? ctx.budget
-    const view = buildSnapshot(ctx.ids, { delta: true, budget }, lastSnapshot)
-    lastSnapshot = view
-    if (!view.reindexed && view.changed.length === 0 && view.removed.length === 0) return ''
-    const rendered = renderSnapshot(view, true)
-    // 只有「正文/标题/URL 变了」而没有元素变化时（打开一个窗口就是这么
-    // 表现的），光说「正文发生变化」等于什么都没说：附一段正文摘录，
-    // 模型才能判断窗口到底开没开。
-    const onlyMain = view.changed.length === 1 && view.changed[0] === -1 && view.removed.length === 0
-    const excerpt = onlyMain && view.main !== ''
-      ? `\n正文摘录: ${view.main.slice(0, AUTO_DELTA_EXCERPT_CHARS)}${view.main.length > AUTO_DELTA_EXCERPT_CHARS ? '…' : ''}`
-      : ''
-    const combined = `${rendered}${excerpt}`
-    const capped = combined.length <= AUTO_DELTA_MAX_CHARS
-      ? combined
-      : `${combined.slice(0, AUTO_DELTA_MAX_CHARS)}…(自动 delta 已截断)`
-    return `\n\n${capped}`
-  } catch {
-    return ''
-  }
-}
-
-/** Invalidate delta state after navigation (new document) or bfcache restore. */
-export function resetDeltaState(): void {
-  lastSnapshot = null
-  lastSnapshotBudget = null
-}
 
 /**
  * The scrollable element covering the most area.
@@ -440,6 +345,8 @@ function anchorAt(hit: Element): HTMLAnchorElement | undefined {
 
 /** Return a checked HTTP(S) link for background-tab opening, without clicking. */
 export function resolveClickLink(args: Record<string, unknown>, ctx: ActionContext): ActionResult & { href?: string } {
+  ensureCanDispatch(ctx)
+  verificationOf(args)
   if (buttonArg(args) !== 'left' || clickCountArg(args) !== 1 || modifiersArg(args).length !== 0) return { text: '' }
   const { hit, label } = prepareClick(args, ctx, 'browser_click')
   const anchor = anchorAt(hit)
@@ -448,40 +355,58 @@ export function resolveClickLink(args: Record<string, unknown>, ctx: ActionConte
   // A fragment control or a link used as a button should reach the page's handler.
   const rawHref = anchor.getAttribute('href')?.trim() ?? ''
   if (rawHref === '' || rawHref.startsWith('#') || anchor.getAttribute('role') === 'button') return { text: label }
+  if (args.waitFor !== undefined) {
+    throw new ActionError('bad-args', '此链接将在后台新标签打开，不能在原文档 waitFor。请改用 expectNewTab，未派发操作。')
+  }
   return { text: `${label} → 链接 ${targetDescription(anchor)}`, href }
 }
 
+/** A single post-action observation; never fall back to settling or retrying a verified write. */
+async function afterWrite(ctx: ActionContext, condition: ReturnType<typeof verificationOf>, skipSettle = false): Promise<string> {
+  if (condition === undefined) {
+    if (!skipSettle) await settle(ctx)
+    return autoDelta(ctx)
+  }
+  const status = await verifyAction(condition, ctx)
+  if (ctx.signal?.aborted || (ctx.expiresAt ?? Infinity) - Date.now() <= 100) return status
+  return status + autoDelta(ctx)
+}
+
 async function performClick(args: Record<string, unknown>, ctx: ActionContext, action: string): Promise<ActionResult> {
+  const condition = verificationOf(args)
   const button = buttonArg(args)
   const clickCount = clickCountArg(args)
   const modifiers = modifiersArg(args)
   const { target, point, hit, label, expectedTarget, screenshotBound } = prepareClick(args, ctx, action)
   const anchor = anchorAt(hit)
+  ensureCanDispatch(ctx)
   dispatchPointerSequence(hit, { ...point, button, modifiers })
   if (clickCount === 2) {
     // Let microtask-driven UI changes from the first click take effect before
     // pressing again, without moving or re-resolving the original locator.
     await Promise.resolve()
     try {
+      ensureCanDispatch(ctx)
       const secondHit = checkedHit(target, point, expectedTarget, screenshotBound)
       if (secondHit !== hit) {
         throw new ActionError('action-failed', `原命中元素已变化，当前命中 ${targetDescription(secondHit)}。`)
       }
     } catch (error) {
       if (!(error instanceof ActionError)) throw error
-      return { text: `仅派发第一次合成点击 ${label}；已取消第二次点击。${error.message}${autoDelta(ctx)}` }
+      const status = condition === undefined ? '' : '已派发但未验证。'
+      return { text: `仅派发第一次合成点击 ${label}；已取消第二次点击。${status}${error.message}${ctx.signal?.aborted ? '' : autoDelta(ctx)}` }
     }
     dispatchPointerSequence(hit, { ...point, button, modifiers, detail: 2 })
   }
   // Link default activation may unload the content script; reply without a
   // settle delay in that case. The event is still dispatched in place.
-  if (anchor === undefined || button !== 'left') await settle()
+  const observation = await afterWrite(ctx, condition, anchor !== undefined && button === 'left')
   const what = button === 'right'
     ? `已派发${clickCount === 2 ? '两次' : ''}合成右键菜单事件`
     : clickCount === 2
       ? button === 'left' && hit.isConnected ? '已双击（合成事件）' : '已派发两次合成点击'
       : '已点击（合成事件）'
-  return { text: `${what} ${label}。${autoDelta(ctx)}` }
+  return { text: `${what} ${label}。${observation}` }
 }
 
 function clickAction(args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
@@ -499,7 +424,7 @@ async function hoverAction(args: Record<string, unknown>, ctx: ActionContext): P
   // press:false 只发 over/enter/move —— hover 不该按下鼠标。
   dispatchPointerSequence(occlusion?.hit ?? target.el, { ...point, press: false })
   // 悬停是状态而非动作：给页面一点时间渲染 tooltip / 展开菜单。
-  await sleep(HOVER_HOLD_MS)
+  await sleep(HOVER_HOLD_MS, ctx)
   return { text: `已悬停 ${label}（保持 ${HOVER_HOLD_MS}ms）。${autoDelta(ctx)}` }
 }
 
@@ -535,7 +460,7 @@ async function dragAction(args: Record<string, unknown>, ctx: ActionContext): Pr
   const steps = typeof args.steps === 'number' && Number.isFinite(args.steps) ? Math.floor(args.steps) : 8
   const modifiers = modifiersArg(args)
   const moves = dispatchDrag(target, from, to, steps, modifiers)
-  await settle()
+  await settle(ctx)
   return {
     text: `已拖拽 ${description}（${moves} 个移动事件）。`
       + '注意：这只会触发 pointer/mouse 手势，页面若用 HTML5 原生拖放（dragstart/drop），浏览器不会信任合成事件。'
@@ -544,6 +469,7 @@ async function dragAction(args: Record<string, unknown>, ctx: ActionContext): Pr
 }
 
 async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
+  const condition = verificationOf(args)
   const index = numberArg(args, 'index')
   const text = typeof args.text === 'string' ? args.text : ''
   if (text === '') throw new ActionError('bad-args', 'text 不能为空')
@@ -554,6 +480,7 @@ async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Pr
     throw new ActionError('action-failed', `编号 ${index} 不是可输入元素（${el.tagName.toLowerCase()}）`)
   }
   const name = labelOf(el)
+  ensureCanDispatch(ctx)
   if (contentEditable) {
     if (replace) el.textContent = ''
     el.textContent = `${el.textContent ?? ''}${text}`
@@ -562,8 +489,7 @@ async function typeAction(args: Record<string, unknown>, ctx: ActionContext): Pr
     if (replace) setNativeValue(el, '')
     setNativeValue(el, `${el.value}${text}`)
   }
-  await settle()
-  return { text: `已向 [${index}] "${name}" 输入 ${text.length} 字符。${autoDelta(ctx)}` }
+  return { text: `已向 [${index}] "${name}" 输入 ${text.length} 字符。${await afterWrite(ctx, condition)}` }
 }
 
 async function pressAction(args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
@@ -588,7 +514,7 @@ async function pressAction(args: Record<string, unknown>, ctx: ActionContext): P
     target.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   }
   const combo = modifiers.length > 0 ? `${modifiers.join('+')}+${key}` : key
-  await settle()
+  await settle(ctx)
   return { text: `已发送按键 ${combo}（目标 ${describeElement(target)}）。${autoDelta(ctx)}` }
 }
 
@@ -615,8 +541,8 @@ async function scrollAction(args: Record<string, unknown>, ctx: ActionContext): 
   } else {
     container.scrollBy({ top: delta, behavior: 'instant' })
   }
+  await settle(ctx, () => String(container.scrollTop))
   const after = container.scrollTop
-  await settle()
   const scope = container === pageScroller()
     ? '整页'
     : `${container.tagName.toLowerCase()} ${describeElement(container)}`
@@ -658,7 +584,10 @@ async function scrollIntoViewAction(args: Record<string, unknown>, ctx: ActionCo
   }
 
   el.scrollIntoView({ block, inline: 'nearest', behavior: 'instant' })
-  await settle()
+  await settle(ctx, () => {
+    const { left, top } = el.getBoundingClientRect()
+    return `${left},${top}`
+  })
   const rect = el.getBoundingClientRect()
   const visibleWidth = Math.max(0, Math.min(rect.right, window.innerWidth) - Math.max(rect.left, 0))
   const visibleHeight = Math.max(0, Math.min(rect.bottom, window.innerHeight) - Math.max(rect.top, 0))
@@ -771,7 +700,10 @@ function splitSelectorList(selector: string): string[] {
 }
 
 async function getTextAction(args: Record<string, unknown>): Promise<ActionResult> {
-  const selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
+  const selector = args.selector
+  if (selector !== undefined && (typeof selector !== 'string' || selector.split('>>>').some(level => !level.trim()))) {
+    throw new ActionError('bad-args', 'selector 必须是非空 CSS 选择器，>>> 两侧不能为空。')
+  }
   const dedupe = args.dedupe === true
   if (selector === undefined) {
     const truncated = truncate(dedupeText(pageText()), 8_000)
@@ -869,93 +801,6 @@ function dedupeText(text: string): string {
   return out.join('\n')
 }
 
-/** 条件等待的默认上限（工具超时是 60s，留出余量）。 */
-const DEFAULT_WAIT_TIMEOUT_MS = 10_000
-
-/** 条件等待的轮询间隔：MutationObserver 之外的第二道保险（尺寸/样式变化）。 */
-const WAIT_POLL_MS = 100
-
-/** `state` 取值。 */
-type WaitState = 'visible' | 'present' | 'hidden' | 'detached'
-
-/**
- * Whether an element satisfies the requested wait state.
- * @param el - current match, if any.
- * @param state - required state.
- * @returns true when satisfied.
- */
-function stateSatisfied(el: Element | undefined, state: WaitState): boolean {
-  switch (state) {
-    case 'present':
-      return el !== undefined
-    case 'visible':
-      return el !== undefined && isVisible(el)
-    case 'hidden':
-      return el === undefined || !isVisible(el)
-    case 'detached':
-      return el === undefined
-    default:
-      return false
-  }
-}
-
-async function waitAction(args: Record<string, unknown>): Promise<ActionResult> {
-  const ms = typeof args.ms === 'number' && args.ms > 0 ? args.ms : 0
-  const selector = typeof args.selector === 'string' && args.selector !== '' ? args.selector : undefined
-  if (selector === undefined) {
-    await settle()
-    if (ms > 0) await sleep(ms)
-    return { text: `页面已稳定${ms > 0 ? `（额外等待 ${ms}ms）` : ''}。` }
-  }
-
-  const rawState = args.state === undefined ? 'visible' : args.state
-  if (rawState !== 'visible' && rawState !== 'present' && rawState !== 'hidden' && rawState !== 'detached') {
-    throw new ActionError('bad-args', `state 只支持 visible/present/hidden/detached，收到 ${String(rawState)}`)
-  }
-  const state: WaitState = rawState
-  const timeoutMs = typeof args.timeoutMs === 'number' && args.timeoutMs > 0
-    ? Math.floor(args.timeoutMs)
-    : DEFAULT_WAIT_TIMEOUT_MS
-  const quietMs = typeof args.quietMs === 'number' && args.quietMs >= 0
-    ? Math.floor(args.quietMs)
-    : 0
-
-  const match = (): Element | undefined => queryAllDeep(selector)[0]
-  const started = Date.now()
-  // MutationObserver 立刻感知 DOM 变化，轮询再兜住「尺寸/样式变化」这类
-  // 不产生 mutation 的状态切换（桌面窗口的展开动画就是这样）。
-  let pending: MutationObserver | null = null
-  try {
-    if (typeof MutationObserver === 'function') {
-      pending = new MutationObserver(() => {})
-      pending.observe(document.documentElement, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        characterData: true,
-      })
-    }
-    for (;;) {
-      if (stateSatisfied(match(), state)) {
-        const waited = Date.now() - started
-        // quietMs 是「等到之后还要静止多久」的可选项，默认 0 不拖慢常见路径。
-        if (quietMs > 0) await sleep(quietMs)
-        return { text: `已等到 ${selector} 变为 ${state}（${waited}ms）。` }
-      }
-      if (Date.now() - started >= timeoutMs) {
-        const present = match() !== undefined
-        throw new ActionError(
-          'action-failed',
-          `等待 ${selector} 变为 ${state} 超时（${timeoutMs}ms）：该元素当前${present ? '存在但状态不符' : '不存在'}。`,
-        )
-      }
-      await sleep(WAIT_POLL_MS)
-    }
-  } finally {
-    pending?.disconnect()
-  }
-}
-
 /** 受限 DOM 操作：Firefox MV3 禁止 eval，用预编译操作代替任意 JS。 */
 async function evaluateAction(args: Record<string, unknown>, ctx: ActionContext): Promise<ActionResult> {
   const action = typeof args.action === 'string' ? args.action : ''
@@ -990,7 +835,7 @@ async function evaluateAction(args: Record<string, unknown>, ctx: ActionContext)
       } else {
         throw new ActionError('action-failed', `元素 ${selector}[${index}] 不是可输入元素`)
       }
-      await settle()
+      await settle(ctx)
       return { text: `已设置 ${selector}[${index}] ${targetDescription(el)} 的值${autoDelta(ctx)}` }
     }
     case 'querySelectorAll': {

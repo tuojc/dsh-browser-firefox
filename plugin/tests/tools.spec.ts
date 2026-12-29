@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { BridgeServer } from '../src/server.ts'
+import { BridgeToolError } from '../src/server.ts'
 import { BROWSER_TOOL_NAMES, registerBrowserTools } from '../src/tools.ts'
 
 describe('registerBrowserTools', () => {
@@ -315,6 +316,51 @@ describe('registerBrowserTools', () => {
     const output = tool.definition.output as { render: (args: unknown, value: unknown) => unknown }
     expect(output.render({}, { text: 'hello' })).toEqual([{ type: 'text', text: 'hello' }])
   })
+
+  it('forwards scoped reads, frame-local text, and post-action verification', async () => {
+    const { ctx, bridge, requestTool, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const byName = new Map(registered.map((r) => [r.name, r.definition]))
+    const exec = { signal: new AbortController().signal }
+    const run = (name: string, args: Record<string, unknown>) =>
+      (byName.get(name)!.execute as (a: unknown, e: unknown) => Promise<unknown>)(args, exec)
+    const waitFor = { selector: '#saved', state: 'visible', timeoutMs: 800, quietMs: 20 }
+    await run('browser_snapshot', { region: '#pane', frame: 'tasks' })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_snapshot', { region: '#pane', frame: 'tasks' }, exec.signal, 1_000)
+    await run('browser_get_text', { frame: 0 })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_get_text', { frame: 0 }, exec.signal, 1_000)
+    await run('browser_click', { index: 3, waitFor })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_click', { index: 3, waitFor }, exec.signal, 1_000)
+    await run('browser_type', { index: 2, text: 'hello', waitFor })
+    expect(requestTool).toHaveBeenLastCalledWith('browser_type', { index: 2, text: 'hello', waitFor }, exec.signal, 1_000)
+  })
+
+  it('rejects malformed verification before any browser dispatch', async () => {
+    const { ctx, bridge, requestTool, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const tool = registered.find((r) => r.name === 'browser_click')!
+    const execute = tool.definition.execute as (a: unknown, e: unknown) => Promise<unknown>
+    const exec = { signal: new AbortController().signal }
+    for (const waitFor of [null, [], {}, { selector: '' }, { selector: '#x', state: 'bad' },
+      { selector: '#x', timeoutMs: 0 }, { selector: '#x', timeoutMs: 1, quietMs: 2 }, { selector: '#x', extra: true }]) {
+      await expect(execute({ index: 1, waitFor }, exec)).rejects.toMatchObject({ code: 'bad-args' })
+    }
+    await expect(execute({ index: 1, waitFor: { selector: '#x' }, expectNewTab: true }, exec)).rejects.toMatchObject({ code: 'bad-args' })
+    expect(requestTool).not.toHaveBeenCalled()
+  })
+
+  it('only marks a lost waitFor call as uncertain after the frame was dispatched', async () => {
+    const { ctx, bridge, requestTool, registered } = makeHarness()
+    registerBrowserTools(ctx, bridge, { toolTimeoutMs: 1_000, snapshotMaxChars: 12_000, maxInteractiveItems: 60 })
+    const tool = registered.find((r) => r.name === 'browser_click')!
+    const execute = tool.definition.execute as (a: unknown, e: unknown) => Promise<unknown>
+    const exec = { signal: new AbortController().signal }
+    const args = { index: 1, waitFor: { selector: '#done' } }
+    requestTool.mockRejectedValueOnce(new BridgeToolError('bridge-closed', 'not connected'))
+    await expect(execute(args, exec)).rejects.toMatchObject({ message: expect.not.stringContaining('派发状态未知') })
+    requestTool.mockRejectedValueOnce(new BridgeToolError('timeout', 'reply lost', true))
+    await expect(execute(args, exec)).rejects.toMatchObject({ message: expect.stringContaining('派发状态未知') })
+  })
 })
 
 describe('browser_screenshot', () => {
@@ -374,6 +420,17 @@ describe('browser_screenshot', () => {
     const mismatched = await tool.execute({}, exec) as { text: string }
     expect(mismatched.text).not.toContain(screenshotId)
     expect(mismatched.text).toContain('无可用截图坐标')
+  })
+
+  it('saves a confirmed crop without a click id and rejects a viewport substituted for one', async () => {
+    const saveImage = vi.fn(async () => ({ width: 300, height: 200 }))
+    const crop = await makeScreenshotHarness({ mediaType: 'image/png', data: 'Y3JvcA==', region: true, point: { screenshotId: 'ignored', tabId: 1, width: 800, height: 600 } }, { saveImage })
+    const result = await crop.tool.execute({ region: '#chart' }, crop.exec) as { text: string }
+    expect(result.text).toContain('区域截图')
+    expect(result.text).not.toContain('ignored')
+    const viewport = await makeScreenshotHarness({ mediaType: 'image/png', data: 'Y3JvcA==' }, { saveImage })
+    const rejected = await viewport.tool.execute({ region: '#chart' }, viewport.exec) as { text: string }
+    expect(rejected.text).toContain('截图范围未经确认')
   })
 
   it('distinguishes attachment storage failures from successful captures', async () => {

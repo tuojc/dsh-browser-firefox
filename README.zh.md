@@ -6,7 +6,7 @@
 
 ## 快速开始
 
-当前版本为 **0.5.8**。需要 **Firefox 140 或更新版本**，以及 **DSH 0.2.3-alpha.2 或更新版本**。DSH 0.3.x 必须使用 **0.5.8 或更新版本的宿主插件**；双端兼容区间不能绕过 DSH 的 peer 依赖检查。
+当前版本为 **0.5.9**。需要 **Firefox 140 或更新版本**，以及 **DSH 0.2.3-alpha.2 或更新版本**。DSH 0.3.x 必须使用 **0.5.8 或更新版本的宿主插件**；双端兼容区间不能绕过 DSH 的 peer 依赖检查。
 
 1. **在 DSH 安装桥接插件。** 在 DSH 左侧栏打开**插件 → 添加插件**，输入 [`dsh-browser-firefox`](https://www.npmjs.com/package/dsh-browser-firefox)，安装并启用已发布的插件包。
    也可以在终端运行：
@@ -28,6 +28,8 @@
 
 问答和审批卡片通常跟随**你在该会话最后一次发消息的位置**，不是你最后聚焦的窗口。要在 Firefox 侧边栏接收卡片，请保持它打开并在其中发一条消息。若最近一次在 DSH Web 发消息，或者扩展侧边栏没开，请到 DSH Web 查看。在侧边栏收到审批卡片时，可选**允许一次**或**拒绝**。侧边栏卡片默认等待 10 分钟，超时未答会自动结算。
 
+会话选择器可以只按已加载的标题筛选，不额外拉取聊天正文。向上阅读旧消息时若收到新回复，**跳到最新**按钮会显示提示但不改变阅读位置；点击按钮或手动回到底部后提示消失。
+
 ### 工作标签页与任务分组
 
 每个会话有一个供工具操作的**工作标签页**，它可以在后台。主动开页不会替换你正在浏览的页面；`browser_follow_tab` 只切换工具的操作目标，不会把现有标签页搬入别的组。`browser_list_tabs` 列出可用标签页和实际分组，`*` 表示工作页。助手不能用 `browser_close_tab` 关闭不归当前会话管理的个人标签页。
@@ -44,11 +46,11 @@
 
 | 任务 | 工具与行为 |
 |---|---|
-| 读取页面 | `browser_snapshot` 提供正文、编号控件、表单字段与 iframe 小节。`delta: true` 只读变化，`region` 只读指定区域。`browser_get_text` 读取整页纯文本或一个 CSS 选择器指定的区域。 |
-| 查看画面 | `browser_screenshot` 通过 DSH 附件库返回原生图像块。模型能看图时，适合用来读图表、画布、纯图标按钮或核实视觉结果；纯文本模型请用结构化结果。整页截图与区域截图尚未实现。 |
-| 点击 | `browser_click` 从快照编号 `index`、CSS 选择器 `selector`、视口 CSS 坐标 `x`/`y`、`screenshotPoint` 四种定位中选一种。工具检查遮挡，可用 `expectedTarget` 核对快照里的准确控件名称或卡片归属。 |
-| 悬停、拖拽、输入或按键 | `browser_hover`、`browser_drag`、`browser_type`、`browser_press`。合成拖拽不能伪造受浏览器信任的原生文件拖放。 |
-| 滚动或等待 | `browser_scroll` 默认 `auto`（滚动指针下最近的可滚动容器）；`page` 滚整个页面，`element` 配选择器滚指定容器。`browser_wait` 等页面稳定，或等所选元素处于 `visible`、`present`、`hidden`、`detached` 状态。 |
+| 读取页面 | `browser_snapshot` 提供正文、编号控件、表单字段与 iframe 小节。`delta: true` 只读变化，`region` 只读首个匹配区域，`frame` 只读指定帧。`browser_get_text` 也支持 `frame` 和可选的 CSS `selector`。 |
+| 查看画面 | `browser_screenshot` 通过 DSH 附件库返回原生图像块，适合读图表、画布、纯图标按钮或核实视觉结果。`region` 在扩展内裁剪主帧首个匹配元素与当前视口的交集，不自动滚动、不去除遮挡，也不返回点选 ID。整页拼接截图尚未实现。 |
+| 点击 | `browser_click` 从快照编号 `index`、CSS 选择器 `selector`、视口 CSS 坐标 `x`/`y`、`screenshotPoint` 四种定位中选一种。工具检查遮挡，可用 `expectedTarget` 核对目标。可选 `waitFor` 在派发后验证原文档中的条件，不能与 `expectNewTab` 同用；验证失败不会重复点击。 |
+| 悬停、拖拽、输入或按键 | `browser_hover`、`browser_drag`、`browser_type`、`browser_press`。`browser_type` 支持与点击相同的 `waitFor` 验证。合成拖拽不能伪造受浏览器信任的原生文件拖放。 |
+| 滚动或等待 | `browser_scroll` 默认 `auto`（滚动指针下最近的可滚动容器）；`page` 滚整个页面，`element` 配选择器滚指定容器。`browser_wait` 在 DOM 变化时立即检查，支持 `visible`、`present`、`hidden`、`detached` 和 `quietMs`；条件短暂失效会重新计算静默时间。 |
 | 将元素滚入视口 | `browser_scroll_into_view` 用必填 `selector` 定位已有布局的元素，支持 `>>>`；`index` 是从 0 开始的 CSS 匹配序号（默认 0），`block` 可选 `start`、`center`、`end`、`nearest`（默认 `center`），`frame` 可选。原生滚动会处理嵌套祖先并返回几何位置；不保证图片已解码或目标无遮挡，仍需截图验收。 |
 | 打开或管理标签页 | `browser_navigate`、`browser_open_tab`、`browser_list_tabs`、`browser_follow_tab`、`browser_close_tab`。`browser_back` 可回到跟踪的上一个标签页，否则按页面历史后退；`browser_forward` 和 `browser_reload` 作用于工作页。 |
 | 检查或更新 DOM | `browser_evaluate` 只支持 `count`、`getText`、`querySelectorAll`、`click`、`setValue`，不执行任意 JavaScript。其 `index` 是从 0 开始的 CSS 匹配序号，不是快照编号。 |
@@ -65,10 +67,12 @@
 
 遇到桌面式网页，模型能看图时可先截图看布局，再用新快照确认控件名称和同名按钮的卡片归属。还可以指定面板滚动，或等目标窗口出现后再操作。`app-window >>> .toolbar button` 这类选择器可穿透开放的 shadow root，关闭的 shadow root 无法访问。
 
+整页与局部快照分别保存增量基线，切换范围不会把无关控件误报为消失。局部扫描只包含所选元素及其后代，可进入开放的 shadow root。区域消失时工具会明确报告，不会悄悄回退成整页内容。
+
 ## 常见问题
 
 - **未连接或显示「需要 Token」：** 确认插件已在正在运行的 DSH 配置中启用、侧边栏 Token 与本地文件一致。先将桥地址留空；自动发现失败且已知本机端口时，可以在侧边栏设置中填写 `ws://127.0.0.1:<端口>`。
-- **出现版本横幅：** 在 Firefox 侧边栏查看**设置 → 版本**。宿主 0.5.8 支持扩展 `>=0.5.7 <0.6.0`，扩展 0.5.8 支持同范围的宿主。区间内可独立更新，不要求锁步；第 4 段仍是单端修订位。只有对端超出区间才显示横幅，新功能由能力协商决定。`browser_scroll_into_view` 需要两端 0.5.8 或对应能力：旧宿主不注册此工具；新宿主连接旧扩展时，调用此工具会提示更新扩展，既有工具不受影响。
+- **出现版本横幅或新参数不受支持：** 在 Firefox 侧边栏查看**设置 → 版本**。宿主 0.5.9 支持扩展 `>=0.5.7 <0.6.0`，扩展 0.5.9 支持同范围的宿主。区间内可独立更新，不要求锁步；第 4 段仍是单端修订位。只有对端超出区间才显示横幅。按元素滚动、局部读取、操作后验证、区域截图分别进行能力协商；新宿主连接不支持所请求功能的扩展时会提示更新，既有工具不受影响。
 - **能读网页，不能操作：** 检查盾牌权限及待处理的 DSH 审批。`about:` 等 Firefox 内部页和扩展页不是普通网页，切换权限级别也不能访问。
 - **工作页被关掉，或目标变了：** 用 `browser_list_tabs` 和 `browser_follow_tab` 选一个仍打开的页面，再取新快照。若目标被遮挡，或名称、卡片归属已不匹配，先查看新状态，不要盲目重试。
 - **点完没看到打开结果：** 先检查当前页面与已有标签页。可试一个已经确认的其他入口，或在同一任务组打开已确认等效的 HTTP(S) 地址。如果网站需要浏览器信任的实际操作，请手动完成那一步。

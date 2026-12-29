@@ -46,8 +46,10 @@ export function isSensitiveField(el: Element): boolean {
   // field-3) and put the real label in a <label> or aria-labelledby element.
   // Include that text so "支付密码" fields are still masked.
   const labelledBy = el.getAttribute('aria-labelledby')
+  const tree = el.getRootNode()
+  const labelsRoot = tree instanceof ShadowRoot ? tree : document
   const labelTexts = labelledBy
-    ? labelledBy.split(/\s+/).map((id) => document.getElementById(id)?.textContent ?? '').filter(Boolean)
+    ? labelledBy.split(/\s+/).map((id) => labelsRoot.getElementById(id)?.textContent ?? '').filter(Boolean)
     : []
   const labelable = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
     ? el

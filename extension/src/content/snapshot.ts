@@ -15,7 +15,7 @@
  * @module
  */
 
-import { accessibleName, collectInteractiveWithStats, isInViewport, isVisible, mainText, pageText, truncate } from './extract.ts'
+import { collectInteractiveWithStats, mainText, pageText, truncate } from './extract.ts'
 import { contextOf } from './context.ts'
 import { queryAllDeep } from './dom.ts'
 import { ElementIds } from './ids.ts'
@@ -101,6 +101,8 @@ export interface SnapshotView {
   }
   /** 总预算（渲染封顶用）。 */
   budgetChars: number
+  /** The exact element behind a scoped selector; a replacement starts a new baseline. */
+  region?: { selector: string; element: Element }
 }
 
 /** Snapshot budgets: negotiated with the plugin via hello caps. */
@@ -115,6 +117,26 @@ export interface SnapshotOptions {
   delta?: boolean
   region?: string
   budget: SnapshotBudget
+}
+
+export class SnapshotRegionError extends Error {
+  constructor(readonly code: 'bad-args' | 'action-failed', message: string) {
+    super(message)
+  }
+}
+
+function resolveRegion(selector: string): Element {
+  if (selector.split('>>>').some((part) => part.trim() === '')) {
+    throw new SnapshotRegionError('bad-args', 'region 需要非空的 CSS 选择器。')
+  }
+  let region: Element | undefined
+  try {
+    region = queryAllDeep(selector)[0]
+  } catch {
+    throw new SnapshotRegionError('bad-args', `区域选择器语法无效：${selector}`)
+  }
+  if (region === undefined) throw new SnapshotRegionError('action-failed', `未找到指定区域：${selector}`)
+  return region
 }
 
 /** Headline for a link: same-origin relative path, else host + path. */
@@ -140,39 +162,50 @@ function hrefHeadline(href: string): string {
  * @returns the snapshot view.
  */
 export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: SnapshotView | null): SnapshotView {
-  const scan = collectInteractiveWithStats(document)
+  const selector = options.region?.trim()
+  const region = selector === undefined ? undefined : resolveRegion(selector)
+  const scan = collectInteractiveWithStats(region ?? document)
   const elements = scan.elements
-  const { removed } = ids.assign(elements)
+  const { removed } = ids.assign(elements, region)
   // 「编号重排」只该在**旧编号真的失效了一大片**时提示：元素存活期间 id 不变，
   // 所以页面大改（新增很多元素）不影响模型手上的编号，旧判据 added+removed
   // 让它每次都白喊一轮「请以最新快照编号为准」。
   const previousCount = last === null ? 0 : last.items.length + last.forms.length
   const reindexed = last !== null && previousCount > 0 && removed > previousCount * 0.5
-  const live = ids.liveRange()
-
-  // Viewport membership is a layout read; compute it once per element instead
-  // of inside the sort comparator (which would re-read it O(n log n) times).
-  const viewportFlags = new Map<Element, boolean>()
-  for (const el of elements) viewportFlags.set(el, isInViewport(el))
-
-  // Viewport-first ordering keeps the most relevant items inside the budget.
-  const ordered = [...elements].sort((a, b) => {
-    const av = viewportFlags.get(a) === true ? 0 : 1
-    const bv = viewportFlags.get(b) === true ? 0 : 1
-    return av - bv
-  })
+  // Stable viewport-first partition. Reuse the inventory's layout reads for
+  // both order and form visibility, even inside open shadow roots.
+  const ordered: Element[] = []
+  const offscreen: Element[] = []
+  const formElements: (HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement)[] = []
+  let min = Infinity
+  let max = -Infinity
+  for (const el of elements) {
+    const bucket = scan.inViewport.has(el) ? ordered : offscreen
+    if (bucket.length < options.budget.maxItems) bucket.push(el)
+    if ((el instanceof HTMLInputElement && el.type !== 'hidden') || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) {
+      formElements.push(el)
+    }
+    const id = ids.indexOf(el)!
+    if (id < min) min = id
+    if (id > max) max = id
+  }
+  const live = elements.length === 0 ? undefined : { min, max }
+  for (const el of offscreen) {
+    if (ordered.length >= options.budget.maxItems) break
+    ordered.push(el)
+  }
 
   const items: InventoryItem[] = []
-  for (const el of ordered.slice(0, options.budget.maxItems)) {
+  for (const el of ordered) {
     const index = ids.indexOf(el)
     if (index === undefined) continue
     const item: InventoryItem = {
       index,
       role: roleOf(el),
-      name: accessibleName(el),
-      inViewport: viewportFlags.get(el) === true,
+      name: scan.nameOf(el),
+      inViewport: scan.inViewport.has(el),
     }
-    const context = contextOf(el)
+    const context = contextOf(el, region)
     if (context !== undefined) item.context = context
     if (el instanceof HTMLButtonElement && el.disabled) item.disabled = true
     if (el instanceof HTMLInputElement) {
@@ -184,60 +217,49 @@ export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: S
     items.push(item)
   }
 
-  const formElements = [...document.querySelectorAll('input:not([type="hidden"]), select, textarea')]
-    .filter((el) => isVisible(el))
-    .slice(0, options.budget.maxForms)
   const forms: FormFieldView[] = []
   for (const el of formElements) {
+    if (forms.length >= options.budget.maxForms) break
     const index = ids.indexOf(el)
     if (index === undefined) continue
     const masked = isSensitiveField(el)
-    const value = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement
-      ? el.value
-      : el instanceof HTMLSelectElement
-        ? selectedText(el)
-        : ''
+    const value = el instanceof HTMLSelectElement ? selectedText(el) : el.value
+    const placeholder = placeholderOf(el)
     forms.push({
       index,
-      label: accessibleName(el),
+      label: scan.nameOf(el),
       kind: el instanceof HTMLInputElement ? el.type : el.tagName.toLowerCase(),
       value: masked ? maskValue(value) : value.slice(0, 120),
       filled: value !== '',
       masked,
-      ...placeholderOf(el) === undefined ? {} : { placeholder: placeholderOf(el) as string },
+      ...placeholder === undefined ? {} : { placeholder },
       ...el instanceof HTMLInputElement && el.required ? { required: true } : {},
     })
   }
 
-  // Shadow-aware: a desktop shell's content region is often inside a Web
-  // Component, which `document.querySelector` cannot reach.
-  const regionEl = options.region !== undefined && options.region !== ''
-    ? queryAllDeep(options.region)[0] ?? null
-    : null
-  const mainSource = regionEl !== null ? pageText(regionEl) : mainText(document)
+  const mainSource = region === undefined ? mainText(document) : pageText(region)
   const mainBudget = Math.floor(options.budget.maxChars * 0.5)
   const main = truncate(mainSource, mainBudget)
 
-  const lastItems = last === null ? new Map<number, InventoryItem>() : new Map(last.items.map((item) => [item.index, item]))
-  const lastForms = last === null ? new Map<number, FormFieldView>() : new Map(last.forms.map((form) => [form.index, form]))
-
-  const changed: number[] = []
+  const changed = new Set<number>()
   const removedIds: number[] = []
   if (options.delta === true && last !== null) {
-    const currentIndexes = new Set(items.map((item) => item.index))
+    const lastItems = new Map(last.items.map((item) => [item.index, item]))
+    const lastForms = new Map(last.forms.map((form) => [form.index, form]))
+    const currentIndexes = new Set([...items, ...forms].map((item) => item.index))
     if (last.main !== main.text || last.url !== location.href || last.title !== document.title) {
-      changed.push(-1) // -1 = 正文/标题/URL 变化（渲染时说明）
+      changed.add(-1) // -1 = 正文/标题/URL 变化（渲染时说明）
     }
     for (const item of items) {
       const before = lastItems.get(item.index)
-      if (before === undefined || !sameItem(before, item)) changed.push(item.index)
+      if (before === undefined || !sameItem(before, item)) changed.add(item.index)
     }
-    for (const index of lastItems.keys()) {
+    for (const index of new Set([...lastItems.keys(), ...lastForms.keys()])) {
       if (!currentIndexes.has(index)) removedIds.push(index)
     }
     for (const form of forms) {
       const before = lastForms.get(form.index)
-      if (before === undefined || !sameForm(before, form)) changed.push(form.index)
+      if (before === undefined || !sameForm(before, form)) changed.add(form.index)
     }
   }
 
@@ -249,7 +271,7 @@ export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: S
     main: main.text,
     items,
     forms,
-    changed: options.delta === true ? changed : [],
+    changed: [...changed],
     removed: options.delta === true ? removedIds : [],
     reindexed,
     ...live === undefined ? {} : { liveRange: live },
@@ -261,6 +283,7 @@ export function buildSnapshot(ids: ElementIds, options: SnapshotOptions, last: S
       containerDropped: scan.droppedContainers,
     },
     budgetChars: options.budget.maxChars,
+    ...selector === undefined ? {} : { region: { selector, element: region! } },
   }
 }
 
@@ -300,11 +323,13 @@ function renderFieldValue(form: FormFieldView): string {
 
 function sameItem(a: InventoryItem, b: InventoryItem): boolean {
   return a.role === b.role && a.name === b.name && a.href === b.href
+    && a.context === b.context && a.selected === b.selected
     && a.disabled === b.disabled && a.checked === b.checked && a.inViewport === b.inViewport
 }
 
 function sameForm(a: FormFieldView, b: FormFieldView): boolean {
   return a.label === b.label && a.kind === b.kind && a.value === b.value && a.masked === b.masked
+    && a.filled === b.filled && a.placeholder === b.placeholder && a.required === b.required
 }
 
 /**
@@ -336,16 +361,18 @@ export function renderSnapshot(view: SnapshotView, delta: boolean): string {
     const elementChanges = view.changed.filter((id) => id !== -1)
     if (elementChanges.length > 0) {
       // 带上名称/角色：只列编号的话模型还得再花一轮快照才知道变了什么。
+      const items = new Map(view.items.map((item) => [item.index, item]))
+      const forms = new Map(view.forms.map((form) => [form.index, form]))
       lines.push('变化的元素:')
       for (const id of elementChanges) {
-        const item = view.items.find((i) => i.index === id)
+        const item = items.get(id)
+        const form = forms.get(id)
         if (item !== undefined) {
           const nameText = item.name === '' ? '(未命名)' : `"${item.name}"`
           const contextText = item.context === undefined ? '' : ` ← ${item.context}`
-          lines.push(`  [${id}] ${item.role} ${nameText}${item.href !== undefined ? ` → ${item.href}` : ''}${contextText}`)
+          lines.push(`  [${id}] ${item.role} ${nameText}${item.href !== undefined ? ` → ${item.href}` : ''}${contextText}${form?.masked ? ` ${renderFieldValue(form)}` : ''}`)
           continue
         }
-        const form = view.forms.find((f) => f.index === id)
         if (form !== undefined) {
           lines.push(`  [${id}] 表单 ${form.label} (${form.kind}) ${renderFieldValue(form)}`)
           continue

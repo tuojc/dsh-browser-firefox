@@ -103,7 +103,7 @@ afterEach(async () => {
 })
 
 describe('App composer file drag/drop', () => {
-  it('notifies the plugin when the permission level changes', async () => {
+  it('persists permission changes for the background to forward without a UI-side RPC', async () => {
     await act(async () => {
       element<HTMLButtonElement>(`button[aria-label="${t('composer.permissionAria')}"]`).click()
       await Promise.resolve()
@@ -114,7 +114,8 @@ describe('App composer file drag/drop', () => {
       options[2]!.click()
       await Promise.resolve()
     })
-    expect(api.rpc).toHaveBeenCalledWith('bridge/permissionChanged', { level: 'readwrite' })
+    expect(api.updateSettings).toHaveBeenCalledWith({ permissionLevel: 'readwrite' })
+    expect(api.rpc).not.toHaveBeenCalledWith('bridge/permissionChanged', expect.anything())
   })
 
   it('recognizes protected file hover, preserves highlight across children, and reads a dropped file into a removable card', async () => {

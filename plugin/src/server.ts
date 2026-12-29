@@ -171,9 +171,28 @@ export class BridgeToolError extends Error {
   constructor(
     readonly code: ToolErrorCode,
     message: string,
+    /** True only after a call frame was handed to the extension connection. */
+    readonly mayHaveDispatched = false,
   ) {
     super(message)
     this.name = 'BridgeToolError'
+  }
+}
+
+/** Older extensions silently ignore unknown options. Check the actual receiving socket's
+ * hello, not a cached version or a capability observed when the tool was registered. */
+function checkToolCapabilities(caps: BridgeCaps, name: string, args: Record<string, unknown>): void {
+  if (caps.scopedRead !== true && (
+    (name === 'browser_snapshot' && (args.region !== undefined || args.frame !== undefined))
+    || (name === 'browser_get_text' && args.frame !== undefined)
+  )) {
+    throw new BridgeToolError('bad-args', '当前 Firefox 扩展不支持限定范围读取。请更新扩展；本次未读取页面。')
+  }
+  if (caps.actionWait !== true && (name === 'browser_click' || name === 'browser_type') && args.waitFor !== undefined) {
+    throw new BridgeToolError('bad-args', '当前 Firefox 扩展不支持操作后验证。请更新扩展；本次未派发操作。')
+  }
+  if (caps.regionScreenshot !== true && name === 'browser_screenshot' && args.region !== undefined) {
+    throw new BridgeToolError('bad-args', '当前 Firefox 扩展不支持区域截图。请更新扩展；本次未截图。')
   }
 }
 
@@ -369,6 +388,7 @@ export class BridgeServer {
     if (signal.aborted) {
       throw new BridgeToolError('bridge-closed', 'tool call cancelled before dispatch')
     }
+    checkToolCapabilities(conn.clientCaps, name, args)
     const id = randomUUID()
     const expiresAt = Date.now() + timeoutMs
     return new Promise<unknown>((resolve, reject) => {
@@ -387,10 +407,10 @@ export class BridgeServer {
         settle(error)
       }
       const onAbort = (): void => {
-        cancel(new BridgeToolError('bridge-closed', 'tool call cancelled before the extension answered'))
+        cancel(new BridgeToolError('bridge-closed', 'tool call cancelled before the extension answered', true))
       }
       timer = setTimeout(() => {
-        cancel(new BridgeToolError('timeout', `browser action "${name}" timed out after ${timeoutMs}ms`))
+        cancel(new BridgeToolError('timeout', `browser action "${name}" timed out after ${timeoutMs}ms`, true))
       }, timeoutMs)
       signal.addEventListener('abort', onAbort, { once: true })
       this.pendingTools.set(id, { resolve, reject, timer })
@@ -515,7 +535,8 @@ export class BridgeServer {
         this.promote(ws, remoteAddress, frame.caps, frame.version)
         return
       }
-      this.handleReadyFrame(frame)
+      // Frames already queued on a replaced socket cannot affect the new connection.
+      if (this.current?.ws === ws) this.handleReadyFrame(frame)
     }
     const onClose = (): void => {
       if (helloTimer !== undefined) clearTimeout(helloTimer)
@@ -843,7 +864,7 @@ export class BridgeServer {
     for (const [id, pending] of this.pendingTools) {
       clearTimeout(pending.timer)
       this.pendingTools.delete(id)
-      pending.reject(new BridgeToolError('bridge-closed', 'the extension connection was replaced'))
+      pending.reject(new BridgeToolError('bridge-closed', 'the extension connection was replaced', true))
     }
     // The onConnectionLost hook is only for a FINAL loss. A socket replacement
     // is handled by promote(), which re-pushes pending cards to the new panel

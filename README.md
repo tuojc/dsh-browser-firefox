@@ -6,7 +6,7 @@ Use [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) to
 
 ## Quick start
 
-Current version: **0.5.8**. Requires Firefox **140 or later** and **DSH 0.2.3-alpha.2 or later**. DSH 0.3.x requires host plugin **0.5.8 or later**; the bridge compatibility range does not override DSH's peer checks.
+Current version: **0.5.9**. Requires Firefox **140 or later** and **DSH 0.2.3-alpha.2 or later**. DSH 0.3.x requires host plugin **0.5.8 or later**; the bridge compatibility range does not override DSH's peer checks.
 
 1. **Install the bridge in DSH.** In the DSH sidebar, open **Plugins → Add plugin**, enter [`dsh-browser-firefox`](https://www.npmjs.com/package/dsh-browser-firefox), and install and enable the published package.
    Or from a terminal:
@@ -28,6 +28,8 @@ Use the **shield** beside the sidebar composer to choose **Locked** (no browser 
 
 Question and approval cards normally follow the last place you **sent a message in that conversation**, not the window you last focused. Keep the Firefox sidebar open and send a message there to receive cards in it. If you last sent from DSH Web or the extension sidebar is closed, check DSH Web. When an approval appears in the sidebar, it offers **Allow once** and **Reject**. Unanswered sidebar cards time out after 10 minutes by default.
 
+The session switcher can filter the titles already loaded in the sidebar without fetching message bodies. If a new assistant reply arrives while you are reading older messages, the **jump to latest** button shows a notice without moving your reading position; jumping or scrolling back to the bottom clears it.
+
 ### Working tabs and task groups
 
 The conversation has a **working tab**, which may be in the background. Deliberately opening a page does not replace the page you're viewing, and `browser_follow_tab` switches the tool target without moving the tab to a different group. `browser_list_tabs` shows available tabs and their actual groups; `*` marks the working tab. The assistant cannot use `browser_close_tab` to close your own tabs outside the conversation's ownership.
@@ -44,11 +46,11 @@ These tool options describe the current repository. Published versions may offer
 
 | Task | Tools and behavior |
 |---|---|
-| Read a page | `browser_snapshot` shows text, numbered controls, form fields, and iframe sections. Use `delta: true` for changes or `region` for a specific area. `browser_get_text` reads the page or one CSS-selected region as text. |
-| See a page | `browser_screenshot` returns a native image block through DSH's attachment store. Use it with an image-capable model for charts, canvas, icon-only controls, and visual confirmation. With a text-only route, use structured results instead. Full-page and region captures are not implemented. |
-| Click | `browser_click` takes one target: a snapshot `index`, CSS `selector`, CSS viewport `x`/`y`, or `screenshotPoint`. It checks for obstruction and accepts `expectedTarget` to check the exact control name or card context seen in the snapshot. |
-| Hover, drag, type, or press a key | `browser_hover`, `browser_drag`, `browser_type`, `browser_press`. Drag gestures cannot create a trusted native file drop. |
-| Scroll or wait | `browser_scroll` defaults to `auto` (nearest scrollable container under the pointer); use `page` for document scrolling or `element` with a selector. `browser_wait` waits for stability or a selector state: `visible`, `present`, `hidden`, or `detached`. |
+| Read a page | `browser_snapshot` shows text, numbered controls, form fields, and iframe sections. Use `delta: true` for changes, `region` for one matching area, and `frame` to read only that frame. `browser_get_text` also accepts `frame` and an optional CSS `selector`. |
+| See a page | `browser_screenshot` returns a native image block through DSH's attachment store. Use it with an image-capable model for charts, canvas, icon-only controls, and visual confirmation. `region` crops the intersection of the first main-frame match and the current viewport inside the extension; it does not scroll, remove occlusion, or provide a click ID. Full-page capture is not implemented. |
+| Click | `browser_click` takes one target: a snapshot `index`, CSS `selector`, CSS viewport `x`/`y`, or `screenshotPoint`. It checks for obstruction and accepts `expectedTarget`. Optional `waitFor` verifies a condition in the original document after dispatch; it cannot be combined with `expectNewTab`, and a failed verification never replays the click. |
+| Hover, drag, type, or press a key | `browser_hover`, `browser_drag`, `browser_type`, `browser_press`. `browser_type` supports the same `waitFor` verification as clicking. Drag gestures cannot create a trusted native file drop. |
+| Scroll or wait | `browser_scroll` defaults to `auto` (nearest scrollable container under the pointer); use `page` for document scrolling or `element` with a selector. `browser_wait` reacts to DOM changes immediately and supports `visible`, `present`, `hidden`, `detached`, and `quietMs`; a condition that flickers away restarts the quiet window. |
 | Bring an element into view | `browser_scroll_into_view` takes a required `selector`, with `>>>` support. `index` is a zero-based CSS match ordinal (default 0), `block` is `start`, `center`, `end`, or `nearest` (default `center`), and `frame` is optional. Native scrolling handles nested ancestors and returns the resulting geometry. It does not guarantee image decoding or an unobscured target; verify with a screenshot. |
 | Open or manage tabs | `browser_navigate`, `browser_open_tab`, `browser_list_tabs`, `browser_follow_tab`, `browser_close_tab`. `browser_back` can return to the previous tracked tab, otherwise uses page history; `browser_forward` and `browser_reload` act on the working page. |
 | Inspect or update the DOM | `browser_evaluate` supports `count`, `getText`, `querySelectorAll`, `click`, and `setValue`, not arbitrary JavaScript. Its `index` is a zero-based CSS match ordinal, not a snapshot number. |
@@ -65,10 +67,12 @@ Use `frame` on tools that expose it when a target is inside an iframe. Pass the 
 
 For dense desktop-style pages, inspect a screenshot if the model can see it, then use a fresh snapshot for exact element names and repeated cards. Explicitly target a scrolling panel or wait for the desired window to appear. Selectors such as `app-window >>> .toolbar button` can cross open shadow roots; closed shadow roots remain inaccessible.
 
+Full-page and region snapshots keep separate delta baselines, so switching between them cannot make unrelated controls disappear from the next full delta. A scoped scan includes only the selected element and its descendants, including open shadow roots. If the selected region disappears, the tool reports that fact instead of silently returning the whole page.
+
 ## Common issues
 
 - **Not connected or “Token required”:** Check that the plugin is enabled in the running DSH profile and that the token in the sidebar matches the local file. Leave the bridge address blank first. If discovery doesn't find your instance and you know its local port, enter `ws://127.0.0.1:<port>` in the sidebar settings.
-- **Version banner:** Check **Settings → Versions** in the Firefox sidebar. Host 0.5.8 supports extensions `>=0.5.7 <0.6.0`; extension 0.5.8 supports hosts in the same range. Either component can update independently within the range; no lockstep is required, and a fourth segment remains a component-local revision. The banner appears only when the peer is outside the range, while new features depend on capability negotiation. `browser_scroll_into_view` requires 0.5.8 or the corresponding capability on both sides: older hosts do not register it. When a new host is connected to an older extension, calling it asks you to update the extension; existing tools are unaffected.
+- **Version banner or an unsupported new option:** Check **Settings → Versions** in the Firefox sidebar. Host 0.5.9 supports extensions `>=0.5.7 <0.6.0`; extension 0.5.9 supports hosts in the same range. Either component can update independently within the range; no lockstep is required, and a fourth segment remains a component-local revision. The banner appears only when the peer is outside the range. Features such as scroll-into-view, scoped reads, post-action verification, and region screenshots are negotiated independently. A new host tells you to update when the connected extension lacks the requested capability; existing tools are unaffected.
 - **Reads work but actions are refused:** Check the shield's permission level and any pending DSH approval. Firefox-internal pages such as `about:` and extension pages are not regular web targets; changing the permission level won't make them accessible.
 - **The working tab closed, or the target changed:** Choose a live tab with `browser_list_tabs` and `browser_follow_tab`, then take a fresh snapshot. If a target is covered or its name or card context no longer matches, check the new page state rather than retrying blindly.
 - **The click didn't visibly open anything:** Check the current page and existing tabs. Try a verified alternate control or open a confirmed equivalent HTTP(S) link in the same task group. If the site needs a trusted browser gesture, perform that step yourself.

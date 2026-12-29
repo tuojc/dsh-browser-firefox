@@ -13,7 +13,7 @@
 import { runAction, ActionError, resetDeltaState, resolveClickLink } from './actions.ts'
 import { ElementIds } from './ids.ts'
 import type { SnapshotBudget } from './snapshot.ts'
-import { isScreenshotViewport, sameScreenshotViewport, screenshotCssPoint, trackScreenshotViewport, type ScreenshotViewport } from './screenshot-viewport.ts'
+import { isScreenshotViewport, readRegion, sameScreenshotViewport, screenshotCssPoint, trackScreenshotViewport, type ScreenshotViewport, type RegionMeasurement } from './screenshot-viewport.ts'
 
 /** Negotiated snapshot budgets, patched in from the background via message. */
 let budget: SnapshotBudget = { maxItems: 60, maxForms: 30, maxChars: 12_000 }
@@ -22,13 +22,20 @@ const ids = new ElementIds()
 
 /** 页面卸载后，响应端口已断开，不再 sendResponse（避免 Firefox 的 postMessage on disconnected port）。 */
 let pageUnloading = false
-window.addEventListener('pagehide', () => { pageUnloading = true })
+const actions = new Map<string, AbortController>()
+function onHide(): void {
+  pageUnloading = true
+  for (const action of actions.values()) action.abort()
+  actions.clear()
+}
+window.addEventListener('pagehide', onHide)
 // bfcache 恢复：同一个 document 会被重新激活，pagehide 的闩锁必须复位，
 // 否则后续所有工具调用都静默丢失响应（content script 仍收消息却不回包）。
-window.addEventListener('pageshow', () => {
+function onShow(): void {
   pageUnloading = false
   resetDeltaState()
-})
+}
+window.addEventListener('pageshow', onShow)
 
 /** 安全发送响应：页面卸载或端口断开时静默跳过。 */
 function safeSend(sendResponse: (response: ToolResult) => void, response: ToolResult): void {
@@ -42,7 +49,7 @@ type ContentListener = typeof onMessage
 /** A tool-call result for the bridge. */
 export interface ToolResult {
   ok: boolean
-  result?: { text: string; href?: string; viewport?: ScreenshotViewport }
+  result?: { text: string; href?: string; viewport?: ScreenshotViewport; measurement?: RegionMeasurement }
   error?: { code: string; message: string }
 }
 
@@ -54,7 +61,13 @@ function failure(error: unknown): ToolResult {
 
 function onMessage(message: unknown, _sender: chrome.runtime.MessageSender, sendResponse: (response: ToolResult) => void): true | undefined {
   if (typeof message !== 'object' || message === null) return
-  const msg = message as { type?: string }
+  const msg = message as { type?: string; id?: string; expiresAt?: number }
+  if (msg.type === 'DSH_CANCEL') {
+    if (typeof msg.id === 'string') actions.get(msg.id)?.abort()
+    safeSend(sendResponse, { ok: true, result: { text: '' } })
+    return
+  }
+  if (pageUnloading) return
   if (msg.type === 'DSH_BUDGET') {
     const incoming = (message as { budget?: Partial<SnapshotBudget> }).budget
     if (incoming !== undefined) {
@@ -76,6 +89,17 @@ function onMessage(message: unknown, _sender: chrome.runtime.MessageSender, send
     safeSend(sendResponse, { ok: true, result: { text: '', viewport: screenshotViewport.read() } })
     return
   }
+  if (msg.type === 'DSH_REGION') {
+    const selector = (message as { args?: Record<string, unknown> }).args?.region
+    try {
+      if (typeof selector !== 'string' || !selector.trim()) throw new ActionError('bad-args', 'region 不能为空。')
+      const measurement = readRegion(screenshotViewport.read(), selector)
+      safeSend(sendResponse, { ok: true, result: { text: '', measurement } })
+    } catch (error) {
+      safeSend(sendResponse, failure(error))
+    }
+    return
+  }
   if (msg.type !== 'DSH_ACTION' && msg.type !== 'DSH_SCREENSHOT_CLICK') return
   const actionMsg = message as { action?: string; args?: Record<string, unknown> }
   const action = actionMsg.action ?? ''
@@ -90,12 +114,17 @@ function onMessage(message: unknown, _sender: chrome.runtime.MessageSender, send
       return
     }
     args = { ...css, screenshotBound: true, button: args.button, clickCount: args.clickCount,
-      modifiers: args.modifiers, expectedTarget: args.expectedTarget }
+      modifiers: args.modifiers, expectedTarget: args.expectedTarget, waitFor: args.waitFor }
   }
-  void runAction(action, args, { ids, budget }).then(
+  const id = msg.id
+  const controller = id === undefined ? undefined : new AbortController()
+  if (id !== undefined && controller !== undefined) actions.set(id, controller)
+  void runAction(action, args, { ids, budget, signal: controller?.signal, expiresAt: msg.expiresAt }).then(
     (result) => { safeSend(sendResponse, { ok: true, result }) },
     (error: unknown) => { safeSend(sendResponse, failure(error)) },
-  )
+  ).finally(() => {
+    if (id !== undefined && actions.get(id) === controller) actions.delete(id)
+  })
   return true // async response
 }
 
@@ -108,7 +137,12 @@ const contentGlobal = globalThis as typeof globalThis & {
 }
 contentGlobal.__dshScreenshotViewportDispose__?.()
 const screenshotViewport = trackScreenshotViewport(window)
-contentGlobal.__dshScreenshotViewportDispose__ = screenshotViewport.dispose
+contentGlobal.__dshScreenshotViewportDispose__ = () => {
+  onHide()
+  window.removeEventListener('pageshow', onShow)
+  window.removeEventListener('pagehide', onHide)
+  screenshotViewport.dispose()
+}
 const previousListener = contentGlobal[CONTENT_SCRIPT_LISTENER]
 if (previousListener !== undefined) {
   try { browser.runtime.onMessage.removeListener(previousListener) } catch { /* stale extension context */ }

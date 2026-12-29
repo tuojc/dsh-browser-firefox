@@ -33,7 +33,8 @@ import { defaultGroupName, resolveGroupTarget, type GroupRecord, type GroupTarge
 import { registerToolbarAction, type SidebarActionApi } from './toolbar.ts'
 import { TransientInteractions } from './transient-interactions.ts'
 import { t } from '../panel/i18n.ts'
-import { isScreenshotViewport, isSupportedScreenshotViewport, sameScreenshotViewport, screenshotCssPoint, type ScreenshotViewport } from '../content/screenshot-viewport.ts'
+import { isScreenshotViewport, isSupportedScreenshotViewport, sameScreenshotViewport, screenshotCssPoint, type ScreenshotViewport, type RegionMeasurement } from '../content/screenshot-viewport.ts'
+import { captureRegion } from './region-capture.ts'
 import { PopupObservations } from './popup-observation.ts'
 
 /** User settings persisted in browser.storage.local. */
@@ -159,6 +160,14 @@ function broadcastStatus(): void {
     pluginVersion: pluginVersion ?? null,
   }
   for (const port of [...panelPorts]) postToPort(port, payload)
+}
+
+/** Forward permission at the settings event, not after a sidebar React render. */
+function syncPermissionLevel(level: PermissionLevel): void {
+  if (rpc === null || bridge === null || !bridge.connected) return
+  void rpc.request('bridge/permissionChanged', { level }).catch((error: unknown) => {
+    console.warn('[dsh-browser] permission sync failed:', error)
+  })
 }
 
 /** 面板流订阅 → 拥有它的 port（stream.frame/stream.error 按此路由回面板）。 */
@@ -335,7 +344,11 @@ async function screenshotViewportOf(tabId: number): Promise<ScreenshotViewport |
 }
 
 /** Capture the working tab and bind optional point coordinates to its exact viewport. */
-async function screenshotAction(session: SessionTabState): Promise<ToolAnswer> {
+async function screenshotAction(session: SessionTabState, call: ToolCall): Promise<ToolAnswer> {
+  const { region } = call.args
+  if (region !== undefined && (typeof region !== 'string' || !region.trim() || call.args.fullPage === true)) {
+    return { ok: false, error: { code: 'bad-args', message: 'region 需要非空 CSS 选择器，不能与 fullPage 同用。' } }
+  }
   const record: NonNullable<ReturnType<typeof screenshotBySession.get>> = {
     screenshotId: crypto.randomUUID(), workingRevision: session.workingTabRevision,
   }
@@ -346,6 +359,17 @@ async function screenshotAction(session: SessionTabState): Promise<ToolAnswer> {
     return { ok: false, error: { code: 'no-active-tab', message: '没有可截图的标签页' } }
   }
   try {
+    if (region !== undefined) {
+      const valid = () => screenshotBySession.get(session) === record && session.workingTabRevision === record.workingRevision
+        && !call.signal?.aborted && (call.expiresAt === undefined || Date.now() < call.expiresAt)
+      const measure = async () => {
+        const answer = await dispatchToolCall(call, undefined, targetId, 0, 'DSH_REGION')
+        const measurement = (answer.result as { measurement?: RegionMeasurement } | undefined)?.measurement
+        if (!answer.ok || !measurement) throw new Error(answer.error?.message ?? '未取得区域位置，请更新或重载扩展。')
+        return measurement
+      }
+      return { ok: true, result: await captureRegion(targetId, measure, valid) }
+    }
     const before = await screenshotViewportOf(targetId).catch(() => undefined)
     // captureTab 是 Firefox 特有 API（可截后台 tab），@types/chrome 未收录，用类型断言。
     const capture = browser.tabs as unknown as { captureTab: (tabId: number) => Promise<string> }
@@ -431,6 +455,9 @@ async function clickAction(call: ToolCall, budget: ContentBudget | undefined, se
   }
   const source = tab as chrome.tabs.Tab & { id: number }
   const expecting = call.args.expectNewTab === true
+  if (expecting && call.args.waitFor !== undefined) {
+    return { ok: false, error: { code: 'bad-args', message: 'waitFor 只能验证当前文档，不能与 expectNewTab 同用，未派发。' } }
+  }
   const pending = activeClicks.get(source.id)
   if (pending !== undefined && (pending.exclusive || expecting)) {
     return { ok: false, error: { code: 'action-failed', message: '同一标签已有点击正在处理；本次未点击。' } }
@@ -506,6 +533,9 @@ async function dispatchClick(
     const resolved = checked.result as { href?: unknown; text?: unknown } | undefined
     const href = typeof resolved?.href === 'string' ? safeHttpUrl(resolved.href) : undefined
     if (href !== undefined) {
+      if (call.args.waitFor !== undefined) {
+        return { ok: false, error: { code: 'bad-args', message: '此链接会在新标签页打开，不能用 waitFor 验证。未派发，请改用 expectNewTab。' } }
+      }
       if (!isValid()) return changed
       const opened = await browser.tabs.create({ url: href.href, active: false, windowId: tab.windowId })
       const group = await inheritOpenedTab(session, tab, opened, isValid())
@@ -640,7 +670,7 @@ function routeToolCall(call: ToolCall, expiresAt: number | undefined, sessionId:
   void Promise.resolve(authorizeToolCall(call)).then(async (authorized) => {
     if (!authorized.ok) return authorized.answer
     if (state.signal.aborted) return { ok: false as const, error: { code: 'cancelled' as const, message: '审批期间调用已取消' } }
-    return executeToolCall(call, session, sessionId !== undefined, title, budget, state.signal, expiresAt)
+    return executeToolCall({ ...call, signal: state.signal, expiresAt }, session, sessionId !== undefined, title, budget, state.signal, expiresAt)
   }).then((answer) => {
     // 调用方已超时/取消（server 已 tool.cancel 并在本地结算）：
     // 迟到的结果直接丢弃，过期动作不能被记为成功。
@@ -676,7 +706,7 @@ async function executeToolCall(call: ToolCall, session: SessionTabState, groupEn
   } else if (call.name === 'browser_click') {
     return clickAction(call, budget, session, signal, expiresAt)
   } else if (call.name === 'browser_screenshot') {
-    return screenshotAction(session)
+    return screenshotAction(session, call)
   } else if (call.name === 'browser_back') {
     return backAction(call, budget, session)
   } else if (call.name === 'browser_list_tabs') {
@@ -722,7 +752,7 @@ async function startBridge(): Promise<void> {
       onStateChange: (next) => {
         // 每次新 socket（connecting）旧订阅即死；清表，面板侧重连后重订。
         // 挂起的问题同样失效（插件会把瀑布委托给下一个 answerer）。
-        if (next === 'connecting') {
+        if (next !== 'connected') {
           dropAllStreams()
           transientInteractions.clear()
           pluginVersion = undefined
@@ -758,6 +788,7 @@ async function startBridge(): Promise<void> {
         pluginVersion = version
         broadcastStatus()
         void pushBudgetToTabs(negotiated)
+        syncPermissionLevel(settings.permissionLevel)
       },
     }, probeBridge)
     bridge = client
@@ -845,6 +876,9 @@ browser.runtime.onConnect.addListener((port) => {
           if (reconnects) await startBridge()
           broadcastStatus()
         })
+        if (settingsMsg.settings.permissionLevel !== undefined) {
+          syncPermissionLevel(settingsMsg.settings.permissionLevel)
+        }
         break
       }
       case 'request-status':
